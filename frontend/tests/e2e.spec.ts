@@ -188,7 +188,7 @@ test.describe("RoleBridge E2E", () => {
     await page.getByRole("button", { name: /Sign in/i }).click();
     await expect(page).toHaveURL(/\/$/);
 
-    await page.getByRole("link", { name: /Candidate Search/i }).click();
+    await page.getByRole("link", { name: /Candidate Search/i }).first().click();
     await expect(page).toHaveURL(/\/search$/);
 
     await page

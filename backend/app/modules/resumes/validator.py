@@ -74,7 +74,7 @@ def _validate_pdf_file(path: Path) -> None:
         full_bytes = f.read()
         if b"/Encrypt" in full_bytes:
             raise UploadValidationError(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "ENCRYPTED_PDF_UNSUPPORTED",
                 "Encrypted or password-protected PDF files are not supported.",
             )
@@ -126,7 +126,7 @@ def _validate_docx_file(path: Path) -> None:
 
             if "EncryptionInfo" in names or "EncryptedPackage" in names:
                 raise UploadValidationError(
-                    status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
                     "ENCRYPTED_DOCX_UNSUPPORTED",
                     "Encrypted or password-protected DOCX files are not supported.",
                 )

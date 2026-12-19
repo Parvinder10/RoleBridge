@@ -168,3 +168,124 @@ def test_postgresql_pgvector_and_immutability_triggers() -> None:
         s.rollback()
 
     eng.dispose()
+
+
+@pytest.mark.skipif(
+    not (os.environ.get("TEST_DATABASE_URL") or "").startswith("postgresql"),
+    reason="PostgreSQL 16 not available in local environment (set TEST_DATABASE_URL to run).",
+)
+def test_postgresql_concurrency_resume_activation_and_job_versioning() -> None:
+    """Verify concurrent resume activation and job versioning/publishing on PostgreSQL 16."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from sqlalchemy import select
+
+    from app.core.errors import AppError
+    from app.models.identity import Candidate, User
+    from app.models.jobs import Job, JobVersion
+    from app.models.resumes import Resume
+    from app.modules.jobs.service import create_new_version_from_job, publish_job_version
+    from app.modules.resumes.service import activate_candidate_resume
+
+    pg_url = os.environ["TEST_DATABASE_URL"]
+    eng = create_engine(pg_url, pool_size=10, max_overflow=10)
+    SessionLocal = sessionmaker(bind=eng, autoflush=False, autocommit=False, expire_on_commit=False)
+
+    uid = uuid.uuid4()
+    cid = uuid.uuid4()
+    r1_id, r2_id, r3_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    jid = uuid.uuid4()
+    v1_id = uuid.uuid4()
+
+    with SessionLocal() as s:
+        s.add(User(id=uid, email=f"pg-conc-{uid}@example.com", password_hash="hash"))
+        s.flush()
+        s.add(
+            Candidate(
+                id=cid,
+                user_id=uid,
+                full_name="Concurrent Candidate",
+                email=f"pg-conc-{uid}@example.com",
+            )
+        )
+        s.flush()
+        for idx, rid in enumerate((r1_id, r2_id, r3_id)):
+            s.add(
+                Resume(
+                    id=rid,
+                    candidate_id=cid,
+                    original_filename=f"r{idx}.pdf",
+                    detected_file_type="pdf",
+                    declared_mime_type="application/pdf",
+                    file_size_bytes=100,
+                    sha256_checksum=f"{idx}" * 64,
+                    storage_key=f"{rid}.pdf",
+                    status="VALIDATED",
+                    is_active=(idx == 0),
+                )
+            )
+        s.add(Job(id=jid, created_by=uid, status="draft"))
+        s.flush()
+        s.add(
+            JobVersion(
+                id=v1_id,
+                job_id=jid,
+                version_number=1,
+                title="Concurrent Job",
+                description_text="Concurrent job description text.",
+                is_published=False,
+                created_by=uid,
+            )
+        )
+        s.commit()
+
+    def _activate(target_rid: uuid.UUID) -> str:
+        with SessionLocal() as s:
+            out = activate_candidate_resume(
+                s, resume_id=target_rid, user_id=uid, actor_role="CANDIDATE"
+            )
+            return str(out.id)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(_activate, [r1_id, r2_id, r3_id]))
+    assert len(results) == 3
+
+    with SessionLocal() as s:
+        active_rows = s.scalars(
+            select(Resume).where(
+                Resume.candidate_id == cid,
+                Resume.is_active.is_(True),
+                Resume.deleted_at.is_(None),
+            )
+        ).all()
+        assert len(active_rows) == 1
+
+    # Concurrent publish of v1: exactly 1 succeeds, others get 409 ALREADY_PUBLISHED
+    def _publish(_: int) -> str:
+        with SessionLocal() as s:
+            try:
+                publish_job_version(
+                    s, job_id=jid, version_id=v1_id, actor_id=uid, actor_role="RECRUITER"
+                )
+                return "published"
+            except AppError as exc:
+                return exc.code
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        pub_outcomes = list(pool.map(_publish, [1, 2, 3]))
+    assert pub_outcomes.count("published") == 1
+    assert pub_outcomes.count("ALREADY_PUBLISHED") == 2
+
+    # Concurrent new version creation: produces sequential version numbers 2, 3, 4 without collision
+    def _new_ver(_: int) -> int:
+        with SessionLocal() as s:
+            out = create_new_version_from_job(
+                s, job_id=jid, payload=None, actor_id=uid, actor_role="RECRUITER"
+            )
+            return out.version_number
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        vers = sorted(pool.map(_new_ver, [1, 2, 3]))
+    assert vers == [2, 3, 4]
+
+    eng.dispose()

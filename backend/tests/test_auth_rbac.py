@@ -248,3 +248,66 @@ def test_audit_metadata_redacts_sensitive_keys(db_session: Session) -> None:
     assert ev.event_metadata["password"] == "[REDACTED]"
     assert ev.event_metadata["token"] == "[REDACTED]"
     assert ev.event_metadata["safe_field"] == "visible"
+
+
+def test_logout_deletes_cookies_with_matching_attributes(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.config import get_settings
+
+    create_user_with_role(
+        db_session,
+        email="cookie.test@example.com",
+        password="CookiePassword123!",
+        role_name=RoleName.CANDIDATE,
+    )
+
+    # Case 1: COOKIE_DOMAIN unset
+    monkeypatch.delenv("COOKIE_DOMAIN", raising=False)
+    get_settings.cache_clear()
+    login1 = client.post(
+        "/api/v1/auth/login",
+        json={"email": "cookie.test@example.com", "password": "CookiePassword123!"},
+    )
+    assert login1.status_code == 200
+    csrf1 = login1.json()["csrf_token"]
+
+    logout1 = client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf1})
+    assert logout1.status_code == 204
+    del_headers1 = logout1.headers.get_list("set-cookie")
+    sess_del1 = next(h for h in del_headers1 if h.startswith("rb_session="))
+    csrf_del1 = next(h for h in del_headers1 if h.startswith("rb_csrf="))
+    assert "Max-Age=0" in sess_del1 and "Path=/" in sess_del1 and "HttpOnly" in sess_del1
+    assert "SameSite=lax" in sess_del1 and "Domain=" not in sess_del1
+    assert "Max-Age=0" in csrf_del1 and "Path=/" in csrf_del1 and "SameSite=lax" in csrf_del1
+
+    # Case 2: COOKIE_DOMAIN configured (use matching host base_url so httpx sends domain cookie)
+    try:
+        monkeypatch.setenv("COOKIE_DOMAIN", ".example.com")
+        get_settings.cache_clear()
+        with TestClient(client.app, base_url="http://app.example.com") as domain_client:
+            login2 = domain_client.post(
+                "/api/v1/auth/login",
+                json={"email": "cookie.test@example.com", "password": "CookiePassword123!"},
+            )
+            assert login2.status_code == 200
+            csrf2 = login2.json()["csrf_token"]
+
+            logout2 = domain_client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf2})
+            assert logout2.status_code == 204
+            del_headers2 = logout2.headers.get_list("set-cookie")
+            sess_del2 = next(h for h in del_headers2 if h.startswith("rb_session="))
+            csrf_del2 = next(h for h in del_headers2 if h.startswith("rb_csrf="))
+            assert (
+                "Domain=.example.com" in sess_del2
+                and "Max-Age=0" in sess_del2
+                and "Path=/" in sess_del2
+            )
+            assert (
+                "Domain=.example.com" in csrf_del2
+                and "Max-Age=0" in csrf_del2
+                and "Path=/" in csrf_del2
+            )
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()

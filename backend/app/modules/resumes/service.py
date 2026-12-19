@@ -258,6 +258,9 @@ def activate_candidate_resume(
             "Only validated resumes can be marked as active.",
         )
 
+    # Serialize concurrent activations for the same candidate.
+    db.scalar(select(Candidate).where(Candidate.id == candidate.id).with_for_update())
+
     previous_active = db.scalar(
         select(Resume).where(
             Resume.candidate_id == candidate.id,
@@ -310,22 +313,24 @@ def delete_candidate_resume(
         )
 
     if resume.status == "DELETED" or resume.deleted_at is not None:
+        # Retry orphaned storage cleanup if a previous storage deletion failed.
+        if resume.storage_key:
+            try:
+                storage.delete(resume.storage_key)
+            except StorageError as exc:
+                raise AppError(
+                    status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    "STORAGE_DELETE_FAILED",
+                    "Failed to delete resume file from private storage.",
+                ) from exc
+            resume.storage_key = None
+            db.commit()
         return
 
-    if resume.storage_key:
-        try:
-            storage.delete(resume.storage_key)
-        except StorageError as exc:
-            raise AppError(
-                status.HTTP_500_INTERNAL_SERVER_ERROR,
-                "STORAGE_DELETE_FAILED",
-                "Failed to delete resume file from private storage.",
-            ) from exc
-
+    key_to_delete = resume.storage_key
     resume.status = "DELETED"
     resume.is_active = False
     resume.deleted_at = datetime.now(UTC)
-    resume.storage_key = None
 
     record_audit_event(
         db,
@@ -337,3 +342,15 @@ def delete_candidate_resume(
         metadata={"candidate_id": str(candidate.id)},
     )
     db.commit()
+
+    if key_to_delete:
+        try:
+            storage.delete(key_to_delete)
+        except StorageError as exc:
+            raise AppError(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "STORAGE_DELETE_FAILED",
+                "Failed to delete resume file from private storage.",
+            ) from exc
+        resume.storage_key = None
+        db.commit()

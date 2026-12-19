@@ -255,6 +255,7 @@ def create_new_version_from_job(
         select(Job)
         .where(Job.id == job_id)
         .options(selectinload(Job.versions).selectinload(JobVersion.requirements))
+        .with_for_update()
     )
     if job is None:
         raise AppError(status.HTTP_404_NOT_FOUND, "JOB_NOT_FOUND", "Job not found.")

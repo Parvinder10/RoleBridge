@@ -52,8 +52,16 @@ def _set_auth_cookies(response: Response, raw_token: str, csrf_token: str) -> No
 
 def _clear_auth_cookies(response: Response) -> None:
     settings = get_settings()
-    response.delete_cookie(key=settings.session_cookie_name, path="/")
-    response.delete_cookie(key=settings.csrf_cookie_name, path="/")
+    delete_kwargs: dict[str, object] = {
+        "path": "/",
+        "secure": settings.cookie_secure,
+        "samesite": settings.cookie_samesite,
+    }
+    if settings.cookie_domain:
+        delete_kwargs["domain"] = settings.cookie_domain
+
+    response.delete_cookie(key=settings.session_cookie_name, httponly=True, **delete_kwargs)
+    response.delete_cookie(key=settings.csrf_cookie_name, httponly=False, **delete_kwargs)
 
 
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)

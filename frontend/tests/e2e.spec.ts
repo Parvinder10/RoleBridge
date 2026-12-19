@@ -97,7 +97,9 @@ test.describe("RoleBridge Phase 1 E2E", () => {
       buffer: validPdf,
     });
     await page.getByRole("button", { name: /Upload Resume/i }).click();
-    await expect(page.getByText("candidate_cv_v1.pdf")).toBeVisible();
+    await expect(
+      page.getByRole("cell", { name: "candidate_cv_v1.pdf" })
+    ).toBeVisible();
     await expect(page.getByText("Active", { exact: true })).toBeVisible();
 
     // Delete with confirmation

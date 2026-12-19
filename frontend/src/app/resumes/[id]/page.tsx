@@ -25,6 +25,7 @@ export default function ResumeReviewPage() {
   const [evidence, setEvidence] = useState<ResumeEvidenceResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [extracting, setExtracting] = useState(false);
+  const [buildingProfile, setBuildingProfile] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
@@ -86,6 +87,20 @@ export default function ResumeReviewPage() {
       setError(err instanceof ApiError ? err.message : "Extraction request failed.");
     } finally {
       setExtracting(false);
+    }
+  }
+
+  async function handleBuildProfile() {
+    setError(null);
+    setStatusMsg(null);
+    setBuildingProfile(true);
+    try {
+      await apiFetch(`/resumes/${resumeId}/profile/extract`, { method: "POST" });
+      router.push("/profile");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to build structured profile.");
+    } finally {
+      setBuildingProfile(false);
     }
   }
 
@@ -199,6 +214,16 @@ export default function ResumeReviewPage() {
                     onClick={() => handleExtract(true)}
                   >
                     Re-extract
+                  </button>
+                )}
+                {latestExtraction?.status === "COMPLETED" && isCandidateOwner && (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={buildingProfile}
+                    onClick={handleBuildProfile}
+                  >
+                    {buildingProfile ? "Building Profile..." : "Build Structured Profile"}
                   </button>
                 )}
               </div>

@@ -11,6 +11,7 @@ from app.modules.auth.router import router as auth_router
 from app.modules.extraction.router import router as extraction_router
 from app.modules.health.router import router as health_router
 from app.modules.jobs.router import router as jobs_router
+from app.modules.profiles.router import router as profiles_router
 from app.modules.resumes.router import router as resumes_router
 
 
@@ -48,6 +49,7 @@ def create_app() -> FastAPI:
     app.include_router(jobs_router, prefix=settings.api_prefix)
     app.include_router(resumes_router, prefix=settings.api_prefix)
     app.include_router(extraction_router, prefix=settings.api_prefix)
+    app.include_router(profiles_router, prefix=settings.api_prefix)
     app.include_router(audit_router, prefix=settings.api_prefix)
 
     return app

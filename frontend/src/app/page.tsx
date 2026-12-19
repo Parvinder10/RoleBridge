@@ -49,9 +49,14 @@ export default function HomePage() {
               View Jobs
             </Link>
             {user.roles.includes("CANDIDATE") && (
-              <Link href="/resumes" className="btn btn-secondary">
-                Manage Resumes
-              </Link>
+              <>
+                <Link href="/resumes" className="btn btn-secondary">
+                  Manage Resumes
+                </Link>
+                <Link href="/profile" className="btn btn-secondary">
+                  Structured Profile
+                </Link>
+              </>
             )}
             {canManageJobs && (
               <Link href="/jobs/new" className="btn btn-secondary">

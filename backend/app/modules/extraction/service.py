@@ -72,15 +72,25 @@ def run_resume_extraction(
         require_owner=not can_trigger_privileged,
     )
 
-    if resume.status != "VALIDATED" or not resume.storage_key:
+    # Lock resume row first and re-verify it was not concurrently deleted.
+    locked_resume = db.scalar(
+        select(Resume)
+        .where(Resume.id == resume.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if (
+        locked_resume is None
+        or locked_resume.deleted_at is not None
+        or locked_resume.status != "VALIDATED"
+        or not locked_resume.storage_key
+    ):
         raise AppError(
             status.HTTP_409_CONFLICT,
             "RESUME_NOT_VALIDATED",
-            "Only validated resumes can be extracted.",
+            "Only validated, non-deleted resumes can be extracted.",
         )
-
-    # Lock resume row to serialize concurrent extraction version numbering.
-    db.scalar(select(Resume).where(Resume.id == resume.id).with_for_update())
+    resume = locked_resume
 
     latest = db.scalar(
         select(ResumeExtraction)

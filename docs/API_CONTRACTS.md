@@ -75,7 +75,18 @@ Common codes: `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `FORBIDDEN` (403),
 - **`POST /api/v1/resumes/{resume_id}/evidence/{block_id}/corrections`** *(Role: `CANDIDATE` owner, requires `X-CSRF-Token`)*
   - *Request:* `{ "corrected_text": "str", "reason": "str?" }`
   - *Response (201):* `EvidenceCorrectionOut`. Original `raw_text` remains immutable.
-- *(Planned: structured profile/skill extraction and field-level normalization — not yet implemented.)*
+- **`POST /api/v1/resumes/{resume_id}/profile/extract?force=false`** *(Role: `CANDIDATE` owner, `RECRUITER`, `ADMIN`, requires `X-CSRF-Token`)*
+  - *Response (200):* `ProfileExtractionOut` (idempotent when `force=false` and latest `COMPLETED` exists for current text extraction).
+- **`GET /api/v1/profiles/me`** *(Role: `CANDIDATE`)* & **`GET /api/v1/profiles/{candidate_id}`** *(Role: `CANDIDATE` owner, `RECRUITER`, `REVIEWER`, `ADMIN`)*
+  - *Query:* `resume_id`, `limit` (1–200), `offset` (>=0)
+  - *Response (200):* `StructuredProfileOut` (`skills`, `education`, `experience`, `projects`, `certifications`, each linked to `evidence_block_id` and `source_snippet`).
+- **`GET /api/v1/profiles/me/extractions`** *(Role: `CANDIDATE`)*
+  - *Response (200):* Paginated `ProfileExtractionOut` history.
+- **`GET /api/v1/profiles/items/{target_type}/{target_id}/evidence`** *(Role: `CANDIDATE` owner, `RECRUITER`, `REVIEWER`, `ADMIN`)*
+  - *Response (200):* `ProfileItemEvidenceOut` (`source_snippet`, `block_raw_text`, `page_number`, `correction_history`).
+- **`POST /api/v1/profiles/skills/{skill_id}/correct`** & **`POST /api/v1/profiles/entries/{entry_id}/correct`** *(Role: `CANDIDATE` owner, requires `X-CSRF-Token`)*
+  - *Request:* `{ "action": "CORRECTED|CONFIRMED", ... }`
+  - *Response (200):* Updated item with `ProfileFieldCorrectionOut` appended.
 
 ### 2.4 Deterministic Eligibility (`/api/v1/eligibility`)
 - **`POST /jobs/{job_version_id}/eligibility/evaluate`** *(Role: `recruiter`, `admin`)*

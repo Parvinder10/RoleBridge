@@ -57,10 +57,7 @@ def make_text_pdf(pages: list[str]) -> bytes:
     out.write(b"0000000000 65535 f \n")
     for off in offsets[1:]:
         out.write(f"{off:010d} 00000 n \n".encode())
-    trailer = (
-        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
-        f"startxref\n{xref_pos}\n%%EOF\n"
-    )
+    trailer = f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n"
     out.write(trailer.encode())
     return out.getvalue()
 

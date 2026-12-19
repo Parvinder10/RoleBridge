@@ -39,6 +39,10 @@ def test_alembic_clean_upgrade_and_constraints_sqlite(tmp_path: Path) -> None:
         "resume_extractions",
         "resume_evidence_blocks",
         "resume_evidence_corrections",
+        "profile_extractions",
+        "candidate_skills",
+        "candidate_profile_entries",
+        "profile_field_corrections",
     }.issubset(tables)
 
     SessionLocal = sessionmaker(bind=eng)
@@ -290,5 +294,56 @@ def test_postgresql_concurrency_resume_activation_and_job_versioning() -> None:
     with ThreadPoolExecutor(max_workers=3) as pool:
         vers = sorted(pool.map(_new_ver, [1, 2, 3]))
     assert vers == [2, 3, 4]
+
+    # Concurrent profile extraction on a resume text extraction
+    from app.models.extraction import ResumeEvidenceBlock, ResumeExtraction
+    from app.modules.profiles.service import extract_profile_from_resume
+
+    rext_id = uuid.uuid4()
+    with SessionLocal() as s:
+        s.add(
+            ResumeExtraction(
+                id=rext_id,
+                resume_id=r1_id,
+                candidate_id=cid,
+                extraction_version=1,
+                status="COMPLETED",
+                extractor_name="pypdf",
+                extractor_version="5.1.0",
+                page_count=1,
+                block_count=1,
+            )
+        )
+        s.flush()
+        s.add(
+            ResumeEvidenceBlock(
+                extraction_id=rext_id,
+                resume_id=r1_id,
+                candidate_id=cid,
+                block_index=0,
+                block_type="page",
+                page_number=1,
+                raw_text="Skills\nPython, PostgreSQL",
+                char_start=0,
+                char_end=25,
+            )
+        )
+        s.commit()
+
+    def _extract_prof(_: int) -> int:
+        with SessionLocal() as s:
+            out = extract_profile_from_resume(
+                s,
+                resume_id=r1_id,
+                user_id=uid,
+                actor_role="CANDIDATE",
+                roles={"CANDIDATE"},
+                force=True,
+            )
+            return out.profile_version
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        pvers = sorted(pool.map(_extract_prof, [1, 2, 3]))
+    assert pvers == [1, 2, 3]
 
     eng.dispose()

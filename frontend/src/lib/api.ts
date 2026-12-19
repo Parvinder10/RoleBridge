@@ -112,6 +112,89 @@ export interface ResumeEvidenceResponse {
   blocks: EvidenceBlock[];
 }
 
+export interface ProfileExtraction {
+  id: string;
+  candidate_id: string;
+  resume_id: string;
+  resume_extraction_id: string;
+  profile_version: number;
+  status: string;
+  extractor_name: string;
+  extractor_version: string;
+  taxonomy_version: string;
+  items_extracted: number;
+  error_code: string | null;
+  created_at: string;
+}
+
+export interface CandidateSkillItem {
+  id: string;
+  candidate_id: string;
+  profile_extraction_id: string;
+  resume_id: string;
+  evidence_block_id: string;
+  skill_taxonomy_id: string | null;
+  original_text: string;
+  normalized_name: string;
+  source_snippet: string;
+  evidence_type: string;
+  review_status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CandidateProfileEntryItem {
+  id: string;
+  candidate_id: string;
+  profile_extraction_id: string;
+  resume_id: string;
+  evidence_block_id: string;
+  entry_type: string;
+  title: string | null;
+  organization: string | null;
+  start_date_text: string | null;
+  end_date_text: string | null;
+  description: string | null;
+  source_snippet: string;
+  evidence_type: string;
+  review_status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StructuredProfile {
+  candidate_id: string;
+  latest_extraction: ProfileExtraction | null;
+  skills: CandidateSkillItem[];
+  education: CandidateProfileEntryItem[];
+  experience: CandidateProfileEntryItem[];
+  projects: CandidateProfileEntryItem[];
+  certifications: CandidateProfileEntryItem[];
+}
+
+export interface ProfileFieldCorrection {
+  id: string;
+  target_type: string;
+  target_id: string;
+  action: string;
+  previous_values: Record<string, unknown>;
+  corrected_values: Record<string, unknown>;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface ProfileItemEvidence {
+  target_type: "skill" | "entry";
+  target_id: string;
+  source_snippet: string;
+  evidence_block_id: string;
+  resume_id: string;
+  block_type: string;
+  page_number: number | null;
+  block_raw_text: string;
+  correction_history: ProfileFieldCorrection[];
+}
+
 function getCsrfCookie(): string | null {
   if (typeof document === "undefined") return null;
   const match = document.cookie

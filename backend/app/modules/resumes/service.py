@@ -14,6 +14,12 @@ from app.models.extraction import (
     ResumeExtraction,
 )
 from app.models.identity import Candidate, RoleName
+from app.models.profiles import (
+    CandidateProfileEntry,
+    CandidateSkill,
+    ProfileExtraction,
+    ProfileFieldCorrection,
+)
 from app.models.resumes import Resume
 from app.modules.audit.service import record_audit_event
 from app.modules.resumes.validator import (
@@ -307,7 +313,12 @@ def delete_candidate_resume(
     storage: StorageBackend,
 ) -> None:
     candidate = get_candidate_for_user(db, user_id)
-    resume = db.get(Resume, resume_id)
+    resume = db.scalar(
+        select(Resume)
+        .where(Resume.id == resume_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if resume is None:
         raise AppError(status.HTTP_404_NOT_FOUND, "RESUME_NOT_FOUND", "Resume not found.")
     if resume.candidate_id != candidate.id:
@@ -337,7 +348,21 @@ def delete_candidate_resume(
     resume.is_active = False
     resume.deleted_at = datetime.now(UTC)
 
-    # Purge extracted text and candidate corrections immediately when a resume is deleted.
+    # Purge extracted text, structured profile items, and corrections on resume deletion.
+    skill_ids_stmt = select(CandidateSkill.id).where(CandidateSkill.resume_id == resume.id)
+    entry_ids_stmt = select(CandidateProfileEntry.id).where(
+        CandidateProfileEntry.resume_id == resume.id
+    )
+    db.execute(
+        delete(ProfileFieldCorrection).where(
+            (ProfileFieldCorrection.target_id.in_(skill_ids_stmt))
+            | (ProfileFieldCorrection.target_id.in_(entry_ids_stmt))
+        )
+    )
+    db.execute(delete(CandidateSkill).where(CandidateSkill.resume_id == resume.id))
+    db.execute(delete(CandidateProfileEntry).where(CandidateProfileEntry.resume_id == resume.id))
+    db.execute(delete(ProfileExtraction).where(ProfileExtraction.resume_id == resume.id))
+
     block_ids_stmt = select(ResumeEvidenceBlock.id).where(
         ResumeEvidenceBlock.resume_id == resume.id
     )

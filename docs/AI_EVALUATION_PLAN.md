@@ -31,8 +31,8 @@
 ## 3. Evaluation Harness Design
 
 - Stored under `evals/`:
-  - `evals/run_extraction_eval.py`
-  - `evals/run_retrieval_eval.py` (outputs comparison table: `bm25` vs `vector` vs `hybrid` vs `hybrid_rerank`)
-  - `evals/run_fairness_eval.py`
-  - `evals/run_voice_eval.py`
+  - `evals/run_profile_extraction_eval.py` (Implemented: evaluates deterministic structured profile extraction on `evals/profile_benchmark.json` — 4 synthetic resumes; measured F1: skills `0.929`, experience `0.857`, education `1.0`, projects `1.0`, certifications `1.0`; evidence link accuracy `1.0`; duplicate skill rate `0.0`; invented date count `0`. Limitation: small 4-sample synthetic benchmark; multi-line experience descriptions can produce extra `UNCERTAIN` entries.)
+  - `evals/run_retrieval_eval.py` *(Planned)*
+  - `evals/run_fairness_eval.py` *(Planned)*
+  - `evals/run_voice_eval.py` *(Planned)*
 - Every evaluation run writes a timestamped JSON report to `evals/reports/` (gitignored) and logs model/weights metadata so regressions are caught in CI or pre-release checks.

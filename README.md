@@ -32,6 +32,7 @@ The following capabilities are implemented and verified in the repository:
 - **Resume Deletion & Lifecycle Tracking:** Tracks `UPLOADED`, `VALIDATED`, `REJECTED`, and `DELETED` states; deletion removes the file from private storage idempotently and fails explicitly if storage cleanup fails.
 - **Candidate Ownership Checks & Access Restrictions:** Enforces candidate ownership on listing, metadata access, activation, extraction, evidence review, corrections, and deletion to prevent cross-candidate IDOR access.
 - **PDF & DOCX Text Extraction & Evidence Preservation:** Extracts PDF text with real 1-indexed page boundaries (`pypdf`, BSD-3-Clause) and DOCX paragraphs/tables in document order (`python-docx`, MIT) without inventing physical page numbers. Detects image-only/scanned PDFs (`NO_EXTRACTABLE_TEXT`), versions extraction runs (`resume_extractions`), preserves immutable original text (`resume_evidence_blocks`), stores candidate corrections separately (`resume_evidence_corrections`), and purges extracted PII upon resume deletion.
+- **Evidence-Linked Structured Candidate Profiles:** Deterministically extracts skills (with controlled O\*NET/alias normalization), work experience, education, projects, and certifications into versioned `profile_extractions`, `candidate_skills`, and `candidate_profile_entries` records anchored to `resume_evidence_blocks`. Uses explicit review statuses (`EXTRACTED`, `UNCERTAIN`, `CORRECTED`, `CONFIRMED`) instead of fabricated confidence scores, leaves missing dates unknown (`null`), and preserves append-only `profile_field_corrections` history.
 - **Automated Backend, Frontend & Playwright Testing:** Automated unit, integration, contract, lint, typecheck, production build, and browser end-to-end tests.
 
 ---
@@ -167,8 +168,6 @@ The `backend` (`pgvector/pgvector:pg16`, Alembic upgrade/downgrade/re-upgrade, O
 The following capabilities are **not yet implemented** in this repository:
 
 - OCR for scanned/image-only PDFs.
-- Structured resume profile generation.
-- Skill extraction and normalization.
 - Semantic candidate retrieval.
 - Candidate-job relevance ranking.
 - Automated eligibility assessment.
@@ -177,7 +176,7 @@ The following capabilities are **not yet implemented** in this repository:
 - Cloud object storage.
 - Production deployment.
 
-Uploaded resumes undergo structural validation and deterministic text/block extraction only; they are not parsed into structured skills/experience or scored by AI.
+Uploaded resumes undergo structural validation, deterministic text/block extraction, and rule-based structured profile extraction with human review; they are not scored or ranked by AI.
 
 ---
 

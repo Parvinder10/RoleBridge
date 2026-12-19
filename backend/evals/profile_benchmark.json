@@ -1,0 +1,38 @@
+[
+  {
+    "id": "syn-01",
+    "text": "Skills\nPython, postgres, k8s, TypeScript\nWork Experience\nBackend Engineer | Acme Corp | Jan 2021 - Present\nEducation\nB.S. Computer Science | State University | 2016 - 2020\nProjects\nRoleBridge | Evidence-linked platform\nCertifications\nAWS Certified Developer | Amazon Web Services | 2023",
+    "expected_skills": ["Python", "PostgreSQL", "Kubernetes", "TypeScript"],
+    "expected_experience": ["Backend Engineer"],
+    "expected_education": ["B.S. Computer Science"],
+    "expected_projects": ["RoleBridge"],
+    "expected_certifications": ["AWS Certified Developer"]
+  },
+  {
+    "id": "syn-02",
+    "text": "Technical Skills\nFastAPI, Docker, SQL, React\nExperience\nSoftware Developer | Beta Labs\nEducation\nM.S. Data Science | Tech Institute\nReferences\nReferences available upon request",
+    "expected_skills": ["FastAPI", "Docker", "SQL", "React"],
+    "expected_experience": ["Software Developer"],
+    "expected_education": ["M.S. Data Science"],
+    "expected_projects": [],
+    "expected_certifications": []
+  },
+  {
+    "id": "syn-03",
+    "text": "Skills\npy, js, git, linux\nProjects\nCLI Tool | Automated log analyzer\nCertifications\nCertified Kubernetes Administrator | CNCF | 2024",
+    "expected_skills": ["Python", "JavaScript", "Git", "Linux"],
+    "expected_experience": [],
+    "expected_education": [],
+    "expected_projects": ["CLI Tool"],
+    "expected_certifications": ["Certified Kubernetes Administrator"]
+  },
+  {
+    "id": "syn-04",
+    "text": "Work Experience\nData Analyst | Retail Co | 2020 - 2022\nBuilt SQL reporting pipelines\nEducation\nB.Tech Information Technology | Metro University | 2016 - 2020",
+    "expected_skills": ["SQL"],
+    "expected_experience": ["Data Analyst"],
+    "expected_education": ["B.Tech Information Technology"],
+    "expected_projects": [],
+    "expected_certifications": []
+  }
+]

@@ -437,7 +437,7 @@ def test_postgresql_search_fts_pgvector_and_explain() -> None:
             roles={"CANDIDATE"},
             force=True,
         )
-        assert isinstance(out.profile_extraction_id, uuid.UUID)
+        assert isinstance(out.id, uuid.UUID)
 
         # Verify GIN and HNSW indexes exist in PostgreSQL
         idx_rows = (
@@ -473,7 +473,7 @@ def test_postgresql_search_fts_pgvector_and_explain() -> None:
         assert len(explain_rows) > 0
 
         # Verify profile extraction row is linked
-        pe = s.get(ProfileExtraction, out.profile_extraction_id)
+        pe = s.get(ProfileExtraction, out.id)
         assert pe is not None
 
     eng.dispose()

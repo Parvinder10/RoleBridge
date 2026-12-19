@@ -3,7 +3,7 @@ import time
 import uuid
 
 from fastapi import status
-from sqlalchemy import func, select, text
+from sqlalchemy import Float, func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -113,7 +113,7 @@ def _semantic_candidates(
     is_pg = db.bind is not None and db.bind.dialect.name == "postgresql"
     if is_pg:
         vec_literal = "[" + ",".join(str(float(x)) for x in qvec) + "]"
-        dist_expr = CandidateSearchDocument.embedding.op("<=>")(
+        dist_expr = CandidateSearchDocument.embedding.op("<=>", return_type=Float)(
             text(f"CAST('{vec_literal}' AS vector)")
         )
         stmt = (

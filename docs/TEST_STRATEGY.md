@@ -50,7 +50,7 @@ On every PR to `main`:
   - `docker compose up --build` (Docker not installed on host)
 ## 5. GitHub Actions CI Verification Record
 
-- **Workflow Run:** [50527791042](https://github.com/Parvinder10/RoleBridge/actions/runs/50527791042) (commit `d789baa`, branch `main`) — **Status: `completed / success`**
-  - **`backend` job (`success`):** `pgvector/pgvector:pg16`, `ruff check`, `alembic upgrade head` -> `downgrade base` -> `upgrade head`, `scripts.import_onet` idempotency check (`inserted=0, skipped_existing=18`), and `pytest -v` (13 tests including `test_postgresql_pgvector_and_immutability_triggers`).
-  - **`frontend` job (`success`):** `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build` (8/8 routes).
-  - **`e2e` job (`success`):** `docker compose up -d --build`, `/api/v1/health/ready` + `http://localhost:3000` health, O\*NET + recruiter seed, Playwright E2E (3 tests: unauthenticated redirect, recruiter login/draft/publish/version-history/logout, candidate register/permission-denial/logout), and `docker compose down -v`.
+- **Latest Workflow Run (Phase 2.1):** [50529754237](https://github.com/Parvinder10/RoleBridge/actions/runs/50529754237) (commit `168e63f`, branch `main`) — **Status: `completed / success`**
+  - **`backend` job (`success`):** `pgvector/pgvector:pg16`, `ruff check`, `alembic upgrade head` -> `downgrade base` -> `upgrade head` (incl. `0002_phase2_1_resumes`), `scripts.import_onet` idempotency check (`inserted=0, skipped_existing=18`), and `pytest -v` (17 tests including `test_postgresql_pgvector_and_immutability_triggers` and `test_resumes.py`).
+  - **`frontend` job (`success`):** `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build` (9/9 routes including `/resumes`).
+  - **`e2e` job (`success`):** `docker compose up -d --build`, `/api/v1/health/ready` + `http://localhost:3000` health, O\*NET + recruiter seed, Playwright E2E (4 tests covering unauthenticated redirect, recruiter job lifecycle, candidate permission denial, and candidate resume upload/activate/delete), and `docker compose down -v`.

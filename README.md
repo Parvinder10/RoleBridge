@@ -82,7 +82,7 @@ GitHub Actions CI is configured with three jobs (`backend`, `frontend`, `e2e`) c
 - `pytest` including PostgreSQL immutability trigger tests (`trg_job_versions_immutable`, `trg_job_requirements_immutable`)
 - `tsc --noEmit`, `eslint .`, `next build`, and full Docker Compose + Playwright E2E
 
-> **Latest CI Verification:** Passed on GitHub Actions (`Run ID: 50527791042`, commit `d789baa`) — [View Workflow Run](https://github.com/Parvinder10/RoleBridge/actions/runs/50527791042). Passing CI establishes CI verification only, not production deployment.
+> **Latest CI Verification:** Passed on GitHub Actions (`Run ID: 50529754237`, commit `168e63f`) — [View Workflow Run](https://github.com/Parvinder10/RoleBridge/actions/runs/50529754237). Passing CI establishes CI verification only, not production deployment.
 - **403 `CSRF_FAILED` on POST/PATCH/DELETE:** Ensure requests include `credentials: "include"` and the `X-CSRF-Token` header matching the `rb_csrf` cookie.
 - **Session cookie not saved in local browser:** Verify `COOKIE_SECURE=false` in `.env` when accessing over `http://localhost`.
 - **O\*NET Attribution:** See [NOTICE.md](NOTICE.md) for CC BY 4.0 attribution.

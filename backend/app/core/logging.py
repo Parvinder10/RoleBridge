@@ -16,15 +16,27 @@ class JsonFormatter(logging.Formatter):
         }
         if hasattr(record, "request_id"):
             payload["request_id"] = record.request_id
+        for field in ("method", "path", "status_code", "latency_ms", "client_ip"):
+            if hasattr(record, field):
+                payload[field] = getattr(record, field)
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
         return json.dumps(payload)
 
 
 def configure_logging() -> None:
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(JsonFormatter())
     root = logging.getLogger()
-    root.handlers.clear()
-    root.addHandler(handler)
+    # Preserve pytest caplog handlers while ensuring one structured stdout handler exists.
+    has_json_stream = any(
+        isinstance(h, logging.StreamHandler) and isinstance(h.formatter, JsonFormatter)
+        for h in root.handlers
+    )
+    if not has_json_stream:
+        handler = logging.StreamHandler(sys.stdout)
+        handler.setFormatter(JsonFormatter())
+        root.addHandler(handler)
     root.setLevel(logging.INFO)
+    for name in ("rolebridge", "rolebridge.access", "rolebridge.errors"):
+        lgr = logging.getLogger(name)
+        lgr.disabled = False
+        lgr.setLevel(logging.INFO)

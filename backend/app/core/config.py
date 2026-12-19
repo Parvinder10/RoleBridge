@@ -45,6 +45,27 @@ class Settings(BaseSettings):
     embedding_model_version: str = "1.0.0"
     embedding_dimension: int = 384
 
+    # Database pool & timeout settings
+    db_pool_size: int = Field(default=5, ge=1, le=100)
+    db_max_overflow: int = Field(default=10, ge=0, le=100)
+    db_pool_timeout: int = Field(default=30, ge=1, le=120)
+    db_pool_recycle: int = Field(default=1800, ge=60, le=86400)
+    db_statement_timeout_ms: int = Field(default=15000, ge=100, le=120000)
+
+    # Reverse proxy & rate limiting (single-process in-memory limiter)
+    trusted_proxy_ips: str = ""
+    rate_limit_enabled: bool = True
+    rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    rate_limit_auth_max: int = Field(default=20, ge=1, le=1000)
+    rate_limit_upload_max: int = Field(default=25, ge=1, le=1000)
+    rate_limit_search_max: int = Field(default=60, ge=1, le=5000)
+    login_max_failures: int = Field(default=5, ge=1, le=100)
+    login_lockout_seconds: int = Field(default=300, ge=1, le=86400)
+
+    @property
+    def trusted_proxy_ip_set(self) -> set[str]:
+        return {ip.strip() for ip in self.trusted_proxy_ips.split(",") if ip.strip()}
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import AuthContext, get_current_auth, require_roles
+from app.core.rate_limit import enforce_rate_limit
 from app.core.storage import StorageBackend
 from app.models.identity import RoleName
 from app.modules.resumes.service import (
@@ -24,6 +25,7 @@ router = APIRouter(prefix="/resumes", tags=["resumes"])
 async def upload_resume(
     file: UploadFile = File(...),
     auth: AuthContext = Depends(require_roles(RoleName.CANDIDATE)),
+    _rl: None = Depends(enforce_rate_limit("upload")),
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_resume_storage),
 ) -> ResumeOut:

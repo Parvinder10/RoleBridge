@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
+from app.core.rate_limit import login_backoff
 from app.core.security import (
     generate_csrf_token,
     generate_session_token,
@@ -100,14 +101,18 @@ def register_candidate(db: Session, payload: RegisterRequest) -> tuple[AuthRespo
     return AuthResponse(user=_build_user_out(db, user), csrf_token=csrf_token), raw_token
 
 
-def login_user(db: Session, payload: LoginRequest) -> tuple[AuthResponse, str]:
+def login_user(
+    db: Session, payload: LoginRequest, *, client_ip: str = "unknown"
+) -> tuple[AuthResponse, str]:
     normalized_email = payload.email.lower().strip()
+    login_backoff.check_not_locked(email=normalized_email, client_ip=client_ip)
     user = db.scalar(select(User).where(User.email == normalized_email))
     if (
         user is None
         or not user.is_active
         or not verify_password(payload.password, user.password_hash)
     ):
+        login_backoff.record_failure(email=normalized_email, client_ip=client_ip)
         record_audit_event(
             db,
             actor_id=user.id if user else None,
@@ -122,6 +127,7 @@ def login_user(db: Session, payload: LoginRequest) -> tuple[AuthResponse, str]:
             status.HTTP_401_UNAUTHORIZED, "INVALID_CREDENTIALS", "Invalid email or password."
         )
 
+    login_backoff.record_success(email=normalized_email, client_ip=client_ip)
     raw_token, csrf_token = _create_session(db, user.id)
     roles = _get_user_roles(db, user.id)
     record_audit_event(

@@ -10,8 +10,11 @@ RUN npm run build
 FROM node:20-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
+RUN addgroup -S appgroup && adduser -S nextjs -G appgroup
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
+RUN chown -R nextjs:appgroup /app/.next
+USER nextjs
 EXPOSE 3000
 CMD ["npm", "run", "start"]

@@ -36,7 +36,10 @@ Resumes and transcripts are **untrusted user data** and may contain adversarial 
 
 ## 3. Reliability, Transactions & Operations
 
-- **Rate Limiting:** Sliding-window rate limits per IP/user (e.g., 10 uploads/min, 60 search reqs/min) via FastAPI middleware.
+- **Rate Limiting & Login Backoff:** [rate_limit.py](backend/app/core/rate_limit.py) enforces per-IP sliding-window limits on `/api/v1/auth/*`, `POST /api/v1/resumes`, and `POST /api/v1/search/candidates` (returning `429` with `Retry-After`) and bounded temporary backoff (`ACCOUNT_TEMPORARILY_LOCKED`) on repeated failed logins. *Limitation:* the built-in limiter is single-process in-memory; multi-worker or multi-instance deployments must enforce rate limiting at the reverse proxy/edge.
+- **Trusted Proxy & Security Headers:** [main.py](backend/app/main.py) sets `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, and `Strict-Transport-Security` (when `COOKIE_SECURE=true`). `X-Forwarded-For` is ignored unless the direct peer IP is in `TRUSTED_PROXY_IPS`.
+- **Error Handling & Safe Logging:** [errors.py](backend/app/core/errors.py) catches unhandled exceptions and returns structured `500 INTERNAL_ERROR` JSON with `request_id` without leaking stack traces. `rolebridge.access` logs method, path, status, latency, client IP, and `request_id` without request bodies, passwords, or tokens.
+- **Database Pool, Timeouts & Container Hardening:** [database.py](backend/app/core/database.py) configures SQLAlchemy pool limits and PostgreSQL `statement_timeout`. `backend/Dockerfile` and `frontend/Dockerfile` run as non-root users (`appuser`, `nextjs`) with graceful shutdown (`--timeout-graceful-shutdown 30`), and `docker-compose.yml` separates `alembic upgrade head` into a dedicated `migrate` service before `api` starts.
 - **Database Transactions & Idempotency:**
   - Upload + `background_jobs` enqueue happen in a single ACID transaction.
   - `POST /resumes` and `POST /reviews` support `Idempotency-Key` headers stored in `background_jobs.idempotency_key` / `resumes(candidate_id, sha256_hash)`.

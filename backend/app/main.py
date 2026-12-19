@@ -1,3 +1,5 @@
+import logging
+import time
 import uuid
 
 from fastapi import FastAPI, Request
@@ -6,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
+from app.core.rate_limit import get_client_ip
 from app.modules.assessments.router import router as assessments_router
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
@@ -37,11 +40,34 @@ def create_app() -> FastAPI:
         allow_headers=["Content-Type", "X-CSRF-Token"],
     )
 
+    _access_logger = logging.getLogger("rolebridge.access")
+
     @app.middleware("http")
-    async def attach_request_id(request: Request, call_next):
+    async def attach_security_and_request_context(request: Request, call_next):
         request.state.request_id = str(uuid.uuid4())
+        t0 = time.perf_counter()
         response = await call_next(request)
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
         response.headers["X-Request-ID"] = request.state.request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        if get_settings().cookie_secure:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+
+        _access_logger.info(
+            "http_request",
+            extra={
+                "request_id": request.state.request_id,
+                "method": request.method,
+                "path": request.url.path,
+                "status_code": response.status_code,
+                "latency_ms": latency_ms,
+                "client_ip": get_client_ip(request),
+            },
+        )
         return response
 
     register_exception_handlers(app)

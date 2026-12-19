@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from alembic import command
 from app.core.database import get_db
+from app.core.rate_limit import login_backoff, rate_limiter
 from app.core.security import hash_password
 from app.main import create_app
 from app.models.identity import Role, RoleName, User, UserRole
@@ -53,6 +54,15 @@ def db_session(engine) -> Generator[Session, None, None]:
         yield session
     finally:
         session.close()
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiters() -> Generator[None, None, None]:
+    rate_limiter.clear()
+    login_backoff.clear()
+    yield
+    rate_limiter.clear()
+    login_backoff.clear()
 
 
 @pytest.fixture()

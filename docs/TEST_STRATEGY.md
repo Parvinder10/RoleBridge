@@ -43,7 +43,7 @@ On every PR to `main`:
 - **Environment:** Windows, Python 3.14.10, Node v20.20.2, `C:` 6.61 GB free, `D:` 157.72 GB free. Docker and PostgreSQL 16 are **not** installed on this host.
 - **Executed & Passed:**
   - `ruff check app tests scripts evals` → Exit 0 (`All checks passed!`)
-  - `pytest -v` → Exit 0 (**31 passed, 4 skipped** in 17.24s, using SQLite + FastAPI `TestClient`)
+  - `pytest -v` → Exit 0 (**39 passed, 4 skipped** in `test_assessments.py`, `test_auth_rbac.py`, `test_extraction.py`, `test_health.py`, `test_jobs_versioning.py`, `test_migrations_pg.py`, `test_onet_import.py`, `test_profiles.py`, `test_reliability_security.py`, `test_resumes.py`, `test_search.py`, using SQLite + FastAPI `TestClient`)
   - `python -m evals.run_search_eval` → Exit 0 (`protected_attribute_invariance_passed: true`)
   - `python -m evals.run_assessment_eval` → Exit 0 (`decision_accuracy: 1.0`, `false_exclusion_rate: 0.0`)
   - `npm run typecheck` (`tsc --noEmit`), `npm run lint` (`eslint .`), & `npm run build` (`next build`) → Exit 0 (`12/12` routes generated including `/search`, `/assessments`, `/assessments/[id]`)

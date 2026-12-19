@@ -1,11 +1,12 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.dependencies import AuthContext, get_current_auth, require_roles
+from app.core.rate_limit import enforce_rate_limit, get_client_ip
 from app.models.identity import RoleName
 from app.modules.auth.service import (
     _build_user_out,
@@ -68,6 +69,7 @@ def _clear_auth_cookies(response: Response) -> None:
 def register(
     payload: RegisterRequest,
     response: Response,
+    _rl: None = Depends(enforce_rate_limit("auth")),
     db: Session = Depends(get_db),
 ) -> AuthResponse:
     auth_resp, raw_token = register_candidate(db, payload)
@@ -78,10 +80,12 @@ def register(
 @router.post("/login", response_model=AuthResponse)
 def login(
     payload: LoginRequest,
+    request: Request,
     response: Response,
+    _rl: None = Depends(enforce_rate_limit("auth")),
     db: Session = Depends(get_db),
 ) -> AuthResponse:
-    auth_resp, raw_token = login_user(db, payload)
+    auth_resp, raw_token = login_user(db, payload, client_ip=get_client_ip(request))
     _set_auth_cookies(response, raw_token, auth_resp.csrf_token)
     return auth_resp
 

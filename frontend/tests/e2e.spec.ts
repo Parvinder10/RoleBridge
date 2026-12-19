@@ -198,7 +198,9 @@ test.describe("RoleBridge E2E", () => {
 
     await expect(page.getByText("Searchable Candidate").first()).toBeVisible();
     await page.getByRole("button", { name: /PostgreSQL \(EXTRACTED\)/i }).first().click();
-    await expect(page.getByText(/Supporting Evidence/i)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /Supporting Resume Evidence/i })
+    ).toBeVisible();
     await expect(page.getByText(/Skills: Python, postgres/i).last()).toBeVisible();
   });
 });

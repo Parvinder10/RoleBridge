@@ -568,18 +568,16 @@ def test_postgresql_concurrent_assessment_evaluation() -> None:
         )
         s.add(Job(id=jid, created_by=rec_uid, status="open"))
         s.flush()
-        s.add(
-            JobVersion(
-                id=jvid,
-                job_id=jid,
-                version_number=1,
-                title="PG Assess Job",
-                description_text="Python role",
-                is_published=True,
-                created_by=rec_uid,
-                published_by=rec_uid,
-            )
+        jv = JobVersion(
+            id=jvid,
+            job_id=jid,
+            version_number=1,
+            title="PG Assess Job",
+            description_text="Python role",
+            is_published=False,
+            created_by=rec_uid,
         )
+        s.add(jv)
         s.flush()
         s.add(
             JobRequirement(
@@ -590,6 +588,9 @@ def test_postgresql_concurrent_assessment_evaluation() -> None:
                 label="Python",
             )
         )
+        s.flush()
+        jv.is_published = True
+        jv.published_by = rec_uid
         s.commit()
 
     with SessionLocal() as s:

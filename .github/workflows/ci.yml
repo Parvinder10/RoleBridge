@@ -112,7 +112,7 @@ jobs:
           from app.models.identity import Role, RoleName, User, UserRole
           with SessionLocal() as db:
               role = db.scalar(select(Role).where(Role.name == RoleName.RECRUITER.value))
-              user = User(email='recruiter@rolebridge.local', password_hash=hash_password('RecruiterPass123!'))
+              user = User(email='recruiter@example.com', password_hash=hash_password('RecruiterPass123!'))
               db.add(user)
               db.flush()
               db.add(UserRole(user_id=user.id, role_id=role.id))

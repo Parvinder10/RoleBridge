@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const RECRUITER_EMAIL = process.env.E2E_RECRUITER_EMAIL || "recruiter@rolebridge.local";
+const RECRUITER_EMAIL = process.env.E2E_RECRUITER_EMAIL || "recruiter@example.com";
 const RECRUITER_PASSWORD = process.env.E2E_RECRUITER_PASSWORD || "RecruiterPass123!";
 
 test.describe("RoleBridge Phase 1 E2E", () => {
@@ -58,7 +58,7 @@ test.describe("RoleBridge Phase 1 E2E", () => {
     await page.getByRole("button", { name: /Register/i }).click();
 
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByText(/CANDIDATE/i)).toBeVisible();
+    await expect(page.getByText("CANDIDATE", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: /Create Draft Job/i })).toHaveCount(0);
 
     // Attempting to create a job via /jobs/new must be denied by backend (403)

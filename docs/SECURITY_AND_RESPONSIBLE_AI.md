@@ -22,6 +22,7 @@
 - **Multi-Layer Verification:** Checks extension (`.pdf`, `.docx`), declared MIME type, PDF signature (`%PDF-1.`/`2.`) + `%%EOF`/object structure + `/Encrypt` rejection, and DOCX ZIP container (`PK\x03\x04`), zip-slip path safety, 50 MB uncompressed limit, `[Content_Types].xml` + `word/document.xml` XML well-formedness (rejecting `<!DOCTYPE`/`<!ENTITY`), macro (`vbaProject.bin`) rejection, and `EncryptedPackage` rejection.
 - **Private Storage (`StorageBackend`):** `LocalPrivateStorage` stores files under opaque UUID keys (`RESUME_STORAGE_ROOT`, private Docker volume in Compose) outside any web-served directory, with `0o600` permissions and strict path-traversal checks. No public download endpoint exists.
 - **Candidate Search & RBAC Boundaries:** Search endpoints (`/api/v1/search/candidates`, `/api/v1/search/health`) are restricted to `RECRUITER`, `REVIEWER`, and `ADMIN` roles (`CANDIDATE` receives `403`). Search indexes exclude deleted resumes (`Resume.deleted_at.is_(None)`), and `delete_candidate_resume` removes the candidate's `candidate_search_documents` row so deleted evidence can never surface in search results.
+- **Assessment Privacy & Retention:** Assessment evaluation and human review endpoints (`/api/v1/assessments/evaluate`, `/api/v1/assessments/{id}/review`) are restricted to `RECRUITER`, `REVIEWER`, and `ADMIN`. Candidates may only read their own assessments (`CandidateAssessmentPublicOut` via `/api/v1/assessments/me` or `/api/v1/assessments/{id}`), which strips `internal_explanation`, reviewer identities, and private review rationale. Historical `candidate_assessments` and `assessment_reviews` are preserved via `RESTRICT`/`SET NULL` foreign keys, while `delete_candidate_resume` redacts resume-derived `source_snippet` values in `assessment_criterion_results.evidence_refs` (`[REDACTED_ON_RESUME_DELETION]`, `evidence_purged=true`).
 - **Explicit Limitations:** RoleBridge does **not** currently perform antivirus/malware scanning, OCR for scanned PDFs, or cloud KMS encryption at rest.
 
 ### 2.2 Prompt Injection Defense
@@ -44,7 +45,7 @@ Resumes and transcripts are **untrusted user data** and may contain adversarial 
   - **Crash Recovery:** If a worker crashes, expired leases (`lease_expires_at < now()` while `status = 'running'`) are automatically reclaimed by healthy workers.
   - **Retries & Dead-Letter Handling:** Transient AI/IO errors retry up to `max_attempts = 3` with exponential backoff (`run_after`), then move to `dead_letter` with full `last_error` observability via `/api/v1/admin/jobs/{id}`.
 - **API Versioning:** URI prefix `/api/v1/...`. Breaking changes require `/api/v2`.
-- **Backup & Recovery:** Daily `pg_dump` (encrypted, 14-day retention) + volume snapshots of object storage; tested restore drill in Phase 5.
+- **Backup & Recovery:** Daily `pg_dump` (encrypted, 14-day retention) + volume snapshots of object storage, with restore drills prior to production deployment.
 
 ---
 

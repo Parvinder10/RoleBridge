@@ -81,7 +81,7 @@ Inside `backend/app/`:
 - `modules/jobs/`: Job CRUD, immutable `job_versions`, `job_requirements`, `skill_taxonomy`.
 - `modules/candidates/`: Candidate profiles, resume upload validation, field corrections.
 - `modules/ingestion/`: PyMuPDF & python-docx parsers, untrusted-text sanitization, structured extraction orchestrator.
-- `modules/eligibility/`: Pure deterministic rule evaluator (no LLM calls in rule decision path).
+- `modules/assessments/`: Deterministic rule engine (`rule_engine.py` v1.0.0) evaluating published `job_versions` against authoritative `profile_extractions`, concurrency-safe versioned `candidate_assessments`, snapshotted `assessment_criterion_results`, append-only `assessment_reviews` with optimistic concurrency, and resume-deletion snippet redaction.
 - `modules/search/`: Query parser (`required_skills` vs `preferred_skills`, O\*NET alias normalization), incremental search document indexer (`candidate_search_documents` with `content_hash` deduplication), PostgreSQL weighted FTS (`tsvector` + GIN) + `pgvector` `VECTOR(384)` (HNSW) hybrid RRF (`k=60`) retrieval, and grounded evidence explanations (`search_runs`).
 - `modules/voice/`: Consent verification, interview session state machine, STT integration, rubric evaluator, retention cleanup.
 - `modules/reviews/`: Recruiter overrides, audit log queries, evaluation metrics endpoints.

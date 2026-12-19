@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
+from app.modules.assessments.router import router as assessments_router
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.extraction.router import router as extraction_router
@@ -52,6 +53,7 @@ def create_app() -> FastAPI:
     app.include_router(extraction_router, prefix=settings.api_prefix)
     app.include_router(profiles_router, prefix=settings.api_prefix)
     app.include_router(search_router, prefix=settings.api_prefix)
+    app.include_router(assessments_router, prefix=settings.api_prefix)
     app.include_router(audit_router, prefix=settings.api_prefix)
 
     return app

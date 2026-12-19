@@ -88,31 +88,17 @@ Common codes: `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `FORBIDDEN` (403),
   - *Request:* `{ "action": "CORRECTED|CONFIRMED", ... }`
   - *Response (200):* Updated item with `ProfileFieldCorrectionOut` appended.
 
-### 2.4 Deterministic Eligibility (`/api/v1/eligibility`)
-- **`POST /jobs/{job_version_id}/eligibility/evaluate`** *(Role: `recruiter`, `admin`)*
-  - *Request:* `{ "candidate_ids": ["uuid"] }` *(empty/omitted triggers async batch for all applicants)*
-  - *Response (200 sync / 202 async):*
-    ```json
-    {
-      "job_version_id": "uuid",
-      "results": [
-        {
-          "candidate_id": "uuid",
-          "overall_status": "INSUFFICIENT_EVIDENCE",
-          "rule_results": [
-            {
-              "rule_id": "uuid",
-              "rule_version": 1,
-              "status": "INSUFFICIENT_EVIDENCE",
-              "evidence_ids_used": ["uuid"],
-              "missing_information": ["experience_duration_for_python"],
-              "explanation": "Python is listed on page 1, but start/end dates are missing."
-            }
-          ]
-        }
-      ]
-    }
-    ```
+### 2.4 Evidence-Based Candidate Assessment (`/api/v1/assessments`)
+- **`POST /api/v1/assessments/evaluate`** *(Role: `RECRUITER`, `REVIEWER`, `ADMIN`; requires `X-CSRF-Token`)*
+  - *Request:* `{ "job_version_id": "uuid", "candidate_id": "uuid", "force": false }`
+  - *Response (200 if `idempotent_reused`, 201 if new version):* `CandidateAssessmentOut` with `overall_status`, `human_review_status`, `review_version`, `criterion_results`, and `reviews`.
+  - *Errors:* `409 JOB_VERSION_NOT_PUBLISHED`, `409 RESUME_REQUIRED`, `409 PROFILE_EXTRACTION_REQUIRED`.
+- **`GET /api/v1/assessments`** *(Role: `RECRUITER`, `REVIEWER`, `ADMIN`)* — paginated list filtered by optional `job_version_id` and `candidate_id`.
+- **`GET /api/v1/assessments/me`** *(Role: `CANDIDATE`)* — candidate-safe list (`CandidateAssessmentPublicOut`; excludes `internal_explanation` and `reviews`).
+- **`GET /api/v1/assessments/{assessment_id}`** *(Role: `RECRUITER`, `REVIEWER`, `ADMIN`, or `CANDIDATE` owner)* — staff receive `CandidateAssessmentOut`; candidate owner receives `CandidateAssessmentPublicOut`; non-owner candidate receives `403 FORBIDDEN`.
+- **`POST /api/v1/assessments/{assessment_id}/review`** *(Role: `RECRUITER`, `REVIEWER`, `ADMIN`; requires `X-CSRF-Token`)*
+  - *Request:* `{ "expected_review_version": 1, "action": "APPROVED|HOLD|OVERRIDDEN", "new_decision": "...", "reason_code": "str", "rationale": "str (>=10 chars)" }`
+  - *Errors:* `409 REVIEW_CONFLICT` on stale `expected_review_version`, `409 INVALID_REVIEW_TRANSITION`, `422 OVERRIDE_MUST_DIFFER`.
 
 ### 2.5 Hybrid Retrieval & Ranking (`/api/v1/retrieval`)
 - **`POST /jobs/{job_version_id}/retrieve`** *(Role: `recruiter`, `hiring_manager`)*

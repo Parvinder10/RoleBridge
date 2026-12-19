@@ -1,0 +1,108 @@
+{
+  "dataset_name": "rolebridge_synthetic_assessment_benchmark_v1",
+  "license": "synthetic_internal_evaluation",
+  "cases": [
+    {
+      "id": "case_01_qualified",
+      "description": "Fully qualified candidate with exact skill, overlapping experience >= 3 yrs, and B.S.",
+      "skills": ["Python", "PostgreSQL"],
+      "experience": [
+        {"title": "Backend Engineer", "org": "Alpha", "start": "Jan 2020", "end": "Jan 2023"},
+        {"title": "API Consultant", "org": "Beta", "start": "Jan 2021", "end": "Jan 2022"}
+      ],
+      "education": [{"title": "B.S. Computer Science", "org": "Metro U", "start": "2015", "end": "2019"}],
+      "expected_overall": "ELIGIBLE"
+    },
+    {
+      "id": "case_02_missing_required_skill",
+      "description": "Missing required Python skill -> INSUFFICIENT_EVIDENCE (not false exclusion).",
+      "skills": ["PostgreSQL"],
+      "experience": [
+        {"title": "Backend Engineer", "org": "Alpha", "start": "2020", "end": "2024"}
+      ],
+      "education": [{"title": "B.S. Computer Science", "org": "Metro U", "start": "2016", "end": "2020"}],
+      "expected_overall": "INSUFFICIENT_EVIDENCE"
+    },
+    {
+      "id": "case_03_related_skill_only",
+      "description": "Related skill MySQL without PostgreSQL -> INSUFFICIENT_EVIDENCE.",
+      "skills": ["Python", "MySQL"],
+      "experience": [
+        {"title": "Backend Engineer", "org": "Alpha", "start": "2020", "end": "2024"}
+      ],
+      "education": [{"title": "B.S. Computer Science", "org": "Metro U", "start": "2016", "end": "2020"}],
+      "require_postgresql": true,
+      "expected_overall": "INSUFFICIENT_EVIDENCE"
+    },
+    {
+      "id": "case_04_scanned_empty_resume",
+      "description": "No extracted text/skills/entries -> INSUFFICIENT_EVIDENCE.",
+      "skills": [],
+      "experience": [],
+      "education": [],
+      "expected_overall": "INSUFFICIENT_EVIDENCE"
+    },
+    {
+      "id": "case_05_incomplete_dates",
+      "description": "Experience entry with missing end date -> INSUFFICIENT_EVIDENCE.",
+      "skills": ["Python"],
+      "experience": [
+        {"title": "Backend Engineer", "org": "Alpha", "start": "2022", "end": null}
+      ],
+      "education": [],
+      "expected_overall": "INSUFFICIENT_EVIDENCE"
+    },
+    {
+      "id": "case_06_under_experience_complete_dates",
+      "description": "Complete explicit dates establish 1.0 yr < 3.0 yrs required -> NOT_ELIGIBLE.",
+      "skills": ["Python"],
+      "experience": [
+        {"title": "Backend Engineer", "org": "Alpha", "start": "Jan 2023", "end": "Jan 2024"}
+      ],
+      "education": [],
+      "expected_overall": "NOT_ELIGIBLE"
+    },
+    {
+      "id": "case_07_contradictory_dates",
+      "description": "Same role/org with conflicting dates -> INSUFFICIENT_EVIDENCE.",
+      "skills": ["Python"],
+      "experience": [
+        {"title": "Backend Engineer", "org": "Alpha", "start": "2020", "end": "2024"},
+        {"title": "Backend Engineer", "org": "Alpha", "start": "2022", "end": "2023"}
+      ],
+      "education": [],
+      "expected_overall": "INSUFFICIENT_EVIDENCE"
+    },
+    {
+      "id": "case_08_missing_work_auth",
+      "description": "Explicit work_auth requirement with no attestation -> INSUFFICIENT_EVIDENCE.",
+      "skills": ["Python"],
+      "experience": [
+        {"title": "Backend Engineer", "org": "Alpha", "start": "2019", "end": "2024"}
+      ],
+      "education": [],
+      "require_work_auth": true,
+      "expected_overall": "INSUFFICIENT_EVIDENCE"
+    },
+    {
+      "id": "case_09_counterfactual_a",
+      "description": "Counterfactual pair A.",
+      "skills": ["Python"],
+      "experience": [
+        {"title": "Backend Engineer", "org": "Alpha", "start": "2019", "end": "2023"}
+      ],
+      "education": [],
+      "expected_overall": "ELIGIBLE"
+    },
+    {
+      "id": "case_10_counterfactual_b",
+      "description": "Counterfactual pair B.",
+      "skills": ["Python"],
+      "experience": [
+        {"title": "Backend Engineer", "org": "Alpha", "start": "2019", "end": "2023"}
+      ],
+      "education": [],
+      "expected_overall": "ELIGIBLE"
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { apiFetch, ApiError, Job, JobVersion, User } from "@/lib/api";
@@ -248,9 +249,20 @@ export default function JobDetailPage() {
                     : ""}
                 </div>
               </div>
-              <span className={`badge ${v.is_published ? "badge-published" : ""}`}>
-                {v.is_published ? "Published" : "Draft"}
-              </span>
+              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                {canManage && v.is_published && (
+                  <Link
+                    href={`/assessments?job_version_id=${v.id}`}
+                    className="btn btn-secondary"
+                    style={{ padding: "0.25rem 0.6rem", fontSize: "0.8rem" }}
+                  >
+                    Assess Candidates
+                  </Link>
+                )}
+                <span className={`badge ${v.is_published ? "badge-published" : ""}`}>
+                  {v.is_published ? "Published" : "Draft"}
+                </span>
+              </div>
             </div>
           ))}
         </div>

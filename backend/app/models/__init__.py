@@ -1,3 +1,8 @@
+from app.models.assessments import (
+    AssessmentCriterionResult,
+    AssessmentReview,
+    CandidateAssessment,
+)
 from app.models.audit import AuditEvent
 from app.models.extraction import (
     ResumeEvidenceBlock,
@@ -16,8 +21,11 @@ from app.models.resumes import Resume
 from app.models.search import CandidateSearchDocument, SearchRun
 
 __all__ = [
+    "AssessmentCriterionResult",
+    "AssessmentReview",
     "AuditEvent",
     "Candidate",
+    "CandidateAssessment",
     "CandidateProfileEntry",
     "CandidateSearchDocument",
     "CandidateSkill",

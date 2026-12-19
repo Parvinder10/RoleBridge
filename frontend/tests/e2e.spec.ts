@@ -202,5 +202,34 @@ test.describe("RoleBridge E2E", () => {
       page.getByRole("heading", { name: /Supporting Resume Evidence/i })
     ).toBeVisible();
     await expect(page.getByText(/Skills: Python, postgres/i).last()).toBeVisible();
+
+    // Evaluate eligibility from Search result and submit a human review
+    await page.getByRole("link", { name: /Evaluate Eligibility/i }).first().click();
+    await expect(page).toHaveURL(/\/assessments\?candidate_id=/);
+    await page.getByRole("button", { name: /Evaluate Eligibility/i }).click();
+    await expect(page.getByText(/Created assessment v1/i)).toBeVisible();
+
+    await page.getByRole("link", { name: /Inspect & Review/i }).first().click();
+    await expect(page).toHaveURL(/\/assessments\/[0-9a-f-]+$/);
+    await expect(page.getByRole("heading", { name: /Assessment v1/i })).toBeVisible();
+    await page
+      .getByLabel(/Rationale/i)
+      .fill("Verified Python and PostgreSQL evidence in candidate profile.");
+    await page.getByRole("button", { name: /Submit Human Review/i }).click();
+    await expect(page.getByText(/Human review recorded: APPROVED/i)).toBeVisible();
+
+    // Log out and verify candidate sees read-only assessment without recruiter rationale
+    await page.getByRole("button", { name: /Sign out/i }).click();
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill("CandidatePass123!");
+    await page.getByRole("button", { name: /Sign in/i }).click();
+    await page.getByRole("link", { name: /^Assessments$/i }).click();
+    await expect(page).toHaveURL(/\/assessments$/);
+    await page.getByRole("link", { name: /View Details/i }).first().click();
+    await expect(page.getByRole("heading", { name: /Assessment v1/i })).toBeVisible();
+    await expect(page.getByText(/Append-Only Review History/i)).toHaveCount(0);
+    await expect(
+      page.getByText(/Verified Python and PostgreSQL evidence in candidate profile/i)
+    ).toHaveCount(0);
   });
 });

@@ -6,7 +6,7 @@
 
 ## 1. Evaluation Philosophy
 
-- **No Fabricated Results:** Zero performance numbers are claimed in Phase 0. All metrics will be measured on versioned benchmark datasets during Phases 2–5 and recorded in `CLAIM_VERIFICATION.md`.
+- **No Fabricated Results:** Zero performance numbers are claimed prior to measurement. All metrics are measured on versioned benchmark datasets and recorded in `CLAIM_VERIFICATION.md`.
 - **Baselines Required:** Every AI component is compared against a simple deterministic/keyword baseline before adopting complexity (e.g., hybrid retrieval must beat BM25-only and vector-only).
 
 ---
@@ -33,5 +33,6 @@
 - Stored under `evals/`:
   - `evals/run_profile_extraction_eval.py` (Implemented: evaluates deterministic structured profile extraction on `evals/profile_benchmark.json` — 4 synthetic resumes; measured F1: skills `0.929`, experience `0.857`, education `1.0`, projects `1.0`, certifications `1.0`; evidence link accuracy `1.0`; duplicate skill rate `0.0`; invented date count `0`. Limitation: small 4-sample synthetic benchmark; multi-line experience descriptions can produce extra `UNCERTAIN` entries.)
   - `evals/run_search_eval.py` (Implemented: evaluates `lexical`, `semantic`, and `hybrid` RRF retrieval on `evals/search_benchmark.json` — 9 synthetic candidates, 5 queries, including incomplete profiles and protected-attribute counterfactual pair, using the deterministic `HashingEmbeddingProvider` feature-hashing baseline rather than a transformer model. Measured results: Lexical `Recall@5=0.9429`, `Recall@10=1.0`, `Precision@5=0.68`, `MRR=1.0`, `nDCG@10=0.9574`, `ranking_stability=0.85`, `false_exclusion_rate=0.0`; Hybrid `Recall@5=0.9429`, `Recall@10=1.0`, `Precision@5=0.68`, `MRR=1.0`, `nDCG@10=0.9379`, `ranking_stability=0.7524`, `false_exclusion_rate=0.0`, `avg_query_latency_ms=12.6`; Semantic `Recall@5=0.9029`, `nDCG@10=0.8852`, `ranking_stability=0.7524`; `protected_attribute_invariance_passed=true`. **Note:** Lexical currently achieves higher `nDCG@10` and `ranking_stability` than Hybrid on this benchmark; the acceptance gate for Hybrid beating Lexical on `nDCG@10` is not yet met. Limitation: small synthetic benchmark using feature hashing on SQLite.)
+  - `evals/run_assessment_eval.py` (Implemented: evaluates deterministic eligibility rules on `evals/assessment_benchmark.json` — 10 synthetic cases covering qualified match, missing skill, related-skill-only, scanned/empty resume, incomplete dates, under-experience with complete dates, contradictory dates, missing `work_auth`, and counterfactual pairs. Measured: `decision_accuracy=1.0`, `false_exclusion_rate=0.0`, `related_skill_false_equivalence_rate=0.0`, `evidence_reference_validity=1.0`, `contradiction_handled=true`, `counterfactual_consistent=true`. Limitation: small 10-case synthetic benchmark; does not establish production accuracy.)
   - `evals/run_voice_eval.py` *(Planned)*
 - Every evaluation run writes a timestamped JSON report to `evals/reports/` (gitignored) and logs model/weights metadata so regressions are caught in CI or pre-release checks.

@@ -48,9 +48,14 @@ export function NavBar({ user }: { user: User | null }) {
             (user.roles.includes("RECRUITER") ||
               user.roles.includes("REVIEWER") ||
               user.roles.includes("ADMIN")) && (
-              <Link href="/search" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
-                Candidate Search
-              </Link>
+              <>
+                <Link href="/search" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
+                  Candidate Search
+                </Link>
+                <Link href="/assessments" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
+                  Assessments
+                </Link>
+              </>
             )}
           {user && user.roles.includes("CANDIDATE") && (
             <>
@@ -59,6 +64,9 @@ export function NavBar({ user }: { user: User | null }) {
               </Link>
               <Link href="/profile" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
                 Profile
+              </Link>
+              <Link href="/assessments" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
+                Assessments
               </Link>
             </>
           )}

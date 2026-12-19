@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -333,8 +334,15 @@ export default function CandidateSearchPage() {
                         Candidate ID: <code>{r.candidate_id}</code>
                       </div>
                     </div>
-                    <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                    <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center" }}>
                       <span className="badge">RRF: {r.rrf_score.toFixed(4)}</span>
+                      <Link
+                        href={`/assessments?candidate_id=${r.candidate_id}`}
+                        className="btn btn-secondary"
+                        style={{ padding: "0.2rem 0.55rem", fontSize: "0.8rem" }}
+                      >
+                        Evaluate Eligibility
+                      </Link>
                       {r.lexical_rank !== null && (
                         <span className="badge">
                           Lexical #{r.lexical_rank} ({r.lexical_score})

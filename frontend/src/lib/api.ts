@@ -263,6 +263,75 @@ export interface CandidateSearchResponse {
   results: CandidateSearchResult[];
 }
 
+export interface AssessmentEvidenceRef {
+  target_type: string;
+  target_id: string;
+  evidence_block_id: string;
+  resume_id: string;
+  page_number: number | null;
+  source_snippet: string;
+  review_status: string;
+  evidence_type: string;
+  evidence_purged: boolean;
+}
+
+export interface AssessmentCriterionResult {
+  id: string;
+  job_requirement_id: string;
+  requirement_snapshot: {
+    requirement_type: string;
+    priority: string;
+    label: string;
+    skill_id: string | null;
+    canonical_skill_name: string | null;
+    min_years: number | null;
+  };
+  status: "ELIGIBLE" | "NOT_ELIGIBLE" | "INSUFFICIENT_EVIDENCE";
+  evidence_refs: AssessmentEvidenceRef[];
+  missing_information: string[];
+  candidate_explanation: string;
+  internal_explanation?: string;
+}
+
+export interface AssessmentReview {
+  id: string;
+  assessment_id: string;
+  reviewer_id: string;
+  reviewer_role: string;
+  action: "APPROVED" | "HOLD" | "OVERRIDDEN";
+  previous_review_status: string;
+  new_review_status: string;
+  previous_decision: string | null;
+  new_decision: string | null;
+  reason_code: string;
+  rationale: string;
+  created_at: string;
+}
+
+export interface CandidateAssessment {
+  id: string;
+  candidate_id: string;
+  job_id: string;
+  job_version_id: string;
+  profile_extraction_id: string | null;
+  resume_id: string | null;
+  assessment_version: number;
+  rule_engine_version: string;
+  overall_status: "ELIGIBLE" | "NOT_ELIGIBLE" | "INSUFFICIENT_EVIDENCE";
+  required_met_count: number;
+  required_missing_count: number;
+  required_unmet_count: number;
+  preferred_met_count: number;
+  human_review_status: "PENDING_REVIEW" | "APPROVED" | "HOLD" | "OVERRIDDEN";
+  reviewed_decision: "ELIGIBLE" | "NOT_ELIGIBLE" | "INSUFFICIENT_EVIDENCE" | null;
+  review_version?: number;
+  evaluated_by?: string;
+  created_at: string;
+  idempotent_reused?: boolean;
+  criterion_results: AssessmentCriterionResult[];
+  reviews?: AssessmentReview[];
+}
+
 function getCsrfCookie(): string | null {
   if (typeof document === "undefined") return null;
   const match = document.cookie

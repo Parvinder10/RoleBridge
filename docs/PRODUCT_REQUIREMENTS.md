@@ -101,4 +101,4 @@ RoleBridge helps recruiters and hiring managers process large applicant pools wi
 - Autonomous hiring, auto-rejection, or automated offer generation.
 - Psychometric, personality, emotion, facial, or accent analysis.
 - Scraping private LinkedIn/social profiles or real-person PII without consent.
-- Multi-region active-active microservices or Kubernetes orchestration in Phase 1.
+- Multi-region active-active microservices or Kubernetes orchestration.

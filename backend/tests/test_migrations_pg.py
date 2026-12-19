@@ -45,6 +45,9 @@ def test_alembic_clean_upgrade_and_constraints_sqlite(tmp_path: Path) -> None:
         "profile_field_corrections",
         "candidate_search_documents",
         "search_runs",
+        "candidate_assessments",
+        "assessment_criterion_results",
+        "assessment_reviews",
     }.issubset(tables)
 
     SessionLocal = sessionmaker(bind=eng)
@@ -475,5 +478,145 @@ def test_postgresql_search_fts_pgvector_and_explain() -> None:
         # Verify profile extraction row is linked
         pe = s.get(ProfileExtraction, out.id)
         assert pe is not None
+
+    eng.dispose()
+
+
+@pytest.mark.skipif(
+    not (os.environ.get("TEST_DATABASE_URL") or "").startswith("postgresql"),
+    reason="PostgreSQL 16 not available in local environment (set TEST_DATABASE_URL to run).",
+)
+def test_postgresql_concurrent_assessment_evaluation() -> None:
+    """Verify PostgreSQL row lock serializes concurrent assessment_version allocation."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.models.extraction import ResumeEvidenceBlock, ResumeExtraction
+    from app.models.identity import Candidate, User
+    from app.models.jobs import Job, JobRequirement, JobVersion
+    from app.models.resumes import Resume
+    from app.modules.assessments.service import evaluate_candidate_for_job
+    from app.modules.profiles.service import extract_profile_from_resume
+    from app.schemas.assessments import AssessmentEvaluateRequest
+
+    pg_url = os.environ["TEST_DATABASE_URL"]
+    eng = create_engine(pg_url, pool_size=10, max_overflow=10)
+    SessionLocal = sessionmaker(bind=eng, autoflush=False, autocommit=False, expire_on_commit=False)
+
+    uid = uuid.uuid4()
+    rec_uid = uuid.uuid4()
+    cid = uuid.uuid4()
+    rid = uuid.uuid4()
+    rext_id = uuid.uuid4()
+    jid = uuid.uuid4()
+    jvid = uuid.uuid4()
+
+    with SessionLocal() as s:
+        s.add(User(id=uid, email=f"pgassess-{uid.hex[:8]}@example.com", password_hash="x"))
+        s.add(User(id=rec_uid, email=f"pgrec-{rec_uid.hex[:8]}@example.com", password_hash="x"))
+        s.flush()
+        s.add(
+            Candidate(
+                id=cid,
+                user_id=uid,
+                full_name="PG Assess Candidate",
+                email=f"pgassess-{uid.hex[:8]}@example.com",
+            )
+        )
+        s.flush()
+        s.add(
+            Resume(
+                id=rid,
+                candidate_id=cid,
+                original_filename="assess.pdf",
+                detected_file_type="pdf",
+                declared_mime_type="application/pdf",
+                file_size_bytes=100,
+                sha256_checksum="e" * 64,
+                storage_key=f"pg_{rid.hex}.pdf",
+                status="VALIDATED",
+                is_active=True,
+            )
+        )
+        s.flush()
+        s.add(
+            ResumeExtraction(
+                id=rext_id,
+                resume_id=rid,
+                candidate_id=cid,
+                extraction_version=1,
+                extractor_name="pypdf",
+                extractor_version="test",
+                status="COMPLETED",
+                page_count=1,
+                block_count=1,
+            )
+        )
+        s.flush()
+        s.add(
+            ResumeEvidenceBlock(
+                id=uuid.uuid4(),
+                extraction_id=rext_id,
+                resume_id=rid,
+                candidate_id=cid,
+                block_index=0,
+                block_type="page",
+                page_number=1,
+                raw_text="Skills\nPython\nWork Experience\nBackend Engineer | Co | 2021 - 2024",
+                char_start=0,
+                char_end=64,
+            )
+        )
+        s.add(Job(id=jid, created_by=rec_uid, status="open"))
+        s.flush()
+        s.add(
+            JobVersion(
+                id=jvid,
+                job_id=jid,
+                version_number=1,
+                title="PG Assess Job",
+                description_text="Python role",
+                is_published=True,
+                created_by=rec_uid,
+                published_by=rec_uid,
+            )
+        )
+        s.flush()
+        s.add(
+            JobRequirement(
+                id=uuid.uuid4(),
+                job_version_id=jvid,
+                requirement_type="skill",
+                priority="required",
+                label="Python",
+            )
+        )
+        s.commit()
+
+    with SessionLocal() as s:
+        extract_profile_from_resume(
+            s,
+            resume_id=rid,
+            user_id=uid,
+            actor_role="CANDIDATE",
+            roles={"CANDIDATE"},
+        )
+
+    def _run_eval(_: int) -> int:
+        with SessionLocal() as s:
+            out, _ = evaluate_candidate_for_job(
+                s,
+                payload=AssessmentEvaluateRequest(
+                    job_version_id=jvid,
+                    candidate_id=cid,
+                    force=True,
+                ),
+                actor_id=rec_uid,
+                actor_role="RECRUITER",
+            )
+            return out.assessment_version
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        versions = sorted(pool.map(_run_eval, [1, 2, 3]))
+    assert versions == [1, 2, 3]
 
     eng.dispose()

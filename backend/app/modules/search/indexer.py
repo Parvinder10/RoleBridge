@@ -2,10 +2,11 @@ import hashlib
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.embeddings import EmbeddingError, get_embedding_provider
+from app.models.identity import Candidate
 from app.models.profiles import CandidateProfileEntry, CandidateSkill, ProfileExtraction
 from app.models.resumes import Resume
 from app.models.search import CandidateSearchDocument
@@ -13,6 +14,11 @@ from app.models.search import CandidateSearchDocument
 
 def sync_candidate_search_document(db: Session, *, candidate_id: uuid.UUID) -> None:
     """Rebuild or incrementally update a candidate's search document and embedding."""
+    is_pg = db.bind is not None and db.bind.dialect.name == "postgresql"
+    if is_pg:
+        # Serialize concurrent search-index upserts for the same candidate on PostgreSQL.
+        db.execute(select(Candidate.id).where(Candidate.id == candidate_id).with_for_update())
+
     latest_ext = db.scalar(
         select(ProfileExtraction)
         .join(Resume, Resume.id == ProfileExtraction.resume_id)
@@ -142,12 +148,25 @@ def sync_candidate_search_document(db: Session, *, candidate_id: uuid.UUID) -> N
         doc.updated_at = now
         db.flush()
 
-    if db.bind is not None and db.bind.dialect.name == "postgresql":
+    if is_pg:
         doc.search_tsv = db.scalar(
             select(
-                func.setweight(func.to_tsvector("english", weighted_skills), "A")
-                .op("||")(func.setweight(func.to_tsvector("english", weighted_titles), "B"))
-                .op("||")(func.setweight(func.to_tsvector("english", weighted_details), "C"))
+                func.setweight(
+                    func.to_tsvector(text("'english'::regconfig"), weighted_skills),
+                    text("'A'::\"char\""),
+                )
+                .op("||")(
+                    func.setweight(
+                        func.to_tsvector(text("'english'::regconfig"), weighted_titles),
+                        text("'B'::\"char\""),
+                    )
+                )
+                .op("||")(
+                    func.setweight(
+                        func.to_tsvector(text("'english'::regconfig"), weighted_details),
+                        text("'C'::\"char\""),
+                    )
+                )
             )
         )
     else:

@@ -53,19 +53,15 @@ def _lexical_candidates(
     is_pg = db.bind is not None and db.bind.dialect.name == "postgresql"
     if is_pg:
         or_query = " OR ".join(query_terms) if query_terms else raw_query
+        tsq = func.websearch_to_tsquery(text("'english'::regconfig"), or_query)
         stmt = (
             select(
                 CandidateSearchDocument.candidate_id,
-                func.ts_rank_cd(
-                    CandidateSearchDocument.search_tsv,
-                    func.websearch_to_tsquery("english", or_query),
-                ).label("score"),
+                func.ts_rank_cd(CandidateSearchDocument.search_tsv, tsq).label("score"),
             )
             .where(
                 CandidateSearchDocument.candidate_id.in_(eligible_candidate_ids),
-                CandidateSearchDocument.search_tsv.op("@@")(
-                    func.websearch_to_tsquery("english", or_query)
-                ),
+                CandidateSearchDocument.search_tsv.op("@@")(tsq),
             )
             .order_by(text("score DESC"), CandidateSearchDocument.candidate_id.asc())
             .limit(200)

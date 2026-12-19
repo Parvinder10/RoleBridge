@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0004_structured_candidate_profiles"
+revision: str = "0004_structured_profiles"
 down_revision: Union[str, None] = "0003_resume_extraction_evidence"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None

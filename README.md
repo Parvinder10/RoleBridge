@@ -1,109 +1,108 @@
-# RoleBridge — Evidence-Based Recruitment & Candidate Assessment Platform
+# RoleBridge
+### Evidence-Based Recruitment & Candidate Assessment Platform
 
-RoleBridge is a recruitment and candidate assessment platform designed to help hiring teams evaluate applicant pools transparently—without treating missing resume details as proof of ineligibility or allowing opaque AI scores to make hiring decisions.
-
-RoleBridge is **not** an autonomous hiring or auto-rejection system. Every decision-support workflow is built around verifiable source evidence, strict role-based access control, and human review.
-
----
-
-## Overview
-
-Traditional applicant tracking and automated screening tools often suffer from two failure modes:
-1. **False exclusion:** Candidates are silently rejected when a resume omits a date, uses a skill alias, or formats sections unconventionally.
-2. **Opaque scoring:** Black-box scores rank or filter applicants without showing what evidence supports a match.
-
-RoleBridge addresses this by separating authentication identities from candidate profiles, maintaining immutable job requirement versions, validating candidate documents securely, and anchoring future eligibility and retrieval workflows to explicit source evidence.
-
-### Who Uses RoleBridge
-- **Candidates:** Register, upload and validate PDF/DOCX resumes, manage their active resume, and view published job openings.
-- **Recruiters:** Create draft jobs, attach O\*NET-canonicalized skill requirements, publish immutable job versions, and manage version history.
-- **Reviewers:** Inspect published jobs and version history under read-only review permissions.
-- **Administrators:** Manage role assignments (`ADMIN`, `RECRUITER`, `REVIEWER`, `CANDIDATE`) and inspect system audit events.
+RoleBridge is a recruitment platform designed to make candidate evaluation more structured, evidence-based, traceable and accountable. It combines recruitment workflow management, secure candidate resume handling, occupational skill taxonomy and auditable application records.
 
 ---
 
-## Key Capabilities
+## 1. Product Overview
 
-### Available Functionality
-- **Authentication & Role-Based Access Control (RBAC):** Argon2id password hashing, server-side `HttpOnly` cookie sessions (`rb_session`), CSRF protection (`X-CSRF-Token`), session revocation on logout, and strict backend role enforcement.
-- **Separated Identity & Candidate Profiles:** Authentication credentials (`users`) are stored separately from recruitment profiles (`candidates`). Self-registration always assigns the `CANDIDATE` role and provisions an isolated candidate profile.
-- **O\*NET v29.0 Skill Taxonomy:** Reproducible, idempotent importer for O\*NET v29.0 skills and technology skills with provenance metadata (`source_dataset`, `source_version`, `onet_element_id`) and CC BY 4.0 attribution.
-- **Job Management & Immutable Versioning:** Draft creation and editing, transactional publishing, full version history, and database-enforced immutability (`trg_job_versions_immutable`, `trg_job_requirements_immutable`) so published versions cannot be silently modified.
-- **Secure Resume Upload & Private Storage:** Authenticated PDF and DOCX uploads with streaming 10 MB size enforcement, multi-layer signature/container/XML validation (rejecting spoofed MIME types, encrypted files, macros, and malformed archives), duplicate SHA-256 detection, configurable active upload limits (5 per candidate), opaque UUID storage keys outside the web root, active-resume switching, and idempotent deletion.
-- **Audit Logging:** Append-only `audit_events` recording authentication, role assignments, job lifecycle changes, and resume upload/activation/deletion events with automatic redaction of sensitive keys.
+RoleBridge helps hiring teams and candidates manage recruitment workflows with clear separation between identity, job requirements, and candidate documents. Rather than relying on opaque automated screening or ad-hoc file sharing, RoleBridge enforces role-based access control, immutable job requirement versioning, strict document validation, and append-only audit logging.
 
-### Planned Functionality (Not Yet Implemented)
-- **Evidence-Linked Extraction:** Page-level PDF/DOCX text extraction and structured profile parsing with candidate correction workflows.
-- **Deterministic Eligibility Engine:** Three-state rule evaluation (`ELIGIBLE`, `NOT_ELIGIBLE`, `INSUFFICIENT_EVIDENCE`) separated from ranking.
-- **Hybrid Retrieval & Ranking:** PostgreSQL full-text search + `pgvector` semantic search with explainable, evidence-linked ranking.
-- **Consent-Based Voice Assessment:** Explicit-consent structured interviews with Speech-to-Text transcription, candidate transcript correction, content-only rubric assessment, and retention sweeps.
-- **Evaluation & Fairness Harness:** Extraction F1, retrieval `Recall@10` / `nDCG@10`, paraphrase stability, and counterfactual fairness suites.
+RoleBridge is **not** an autonomous hiring or auto-rejection system.
 
 ---
 
-## Recruitment Workflow
+## 2. Core Capabilities
 
-1. **Taxonomy & Job Setup (Available):** Administrators seed canonical skills from O\*NET v29.0. Recruiters create draft jobs with required/preferred skills, edit drafts, and publish immutable job versions.
-2. **Candidate Onboarding & Resume Validation (Available):** Candidates register, upload PDF or DOCX resumes, and manage their active resume. Invalid, encrypted, macro-enabled, or oversized files are rejected before storage.
-3. **Extraction, Eligibility & Retrieval (Planned):** Future milestones will extract page-anchored evidence from validated resumes, evaluate deterministic eligibility rules, and support hybrid search with human review.
+The following capabilities are implemented and verified in the repository:
+
+- **User Authentication & Server-Side Sessions:** Registration and login backed by Argon2id password hashing, `HttpOnly` session cookies (`rb_session`), CSRF protection (`X-CSRF-Token`), and session revocation on logout.
+- **Role-Based Access Control (RBAC):** Four roles (`ADMIN`, `RECRUITER`, `REVIEWER`, `CANDIDATE`) enforced on the backend for every protected endpoint.
+- **Separate User Accounts & Candidate Profiles:** Authentication credentials (`users`) are stored separately from candidate recruitment profiles (`candidates`). Self-registration assigns only the `CANDIDATE` role.
+- **Job Creation, Editing, Publishing & Immutable Version History:** Recruiters can create draft jobs, attach structured requirements linked to canonical skills, edit drafts, publish versions transactionally, and retrieve full version history. Published job versions and their requirements are protected by PostgreSQL immutability triggers (`trg_job_versions_immutable`, `trg_job_requirements_immutable`).
+- **O\*NET v29.0 Skill Taxonomy Sample Import:** Reproducible, idempotent importer (`scripts/import_onet.py`) with canonical identifiers, source version tracking, duplicate handling, and CC BY 4.0 attribution.
+- **Audit Event Recording:** Append-only `audit_events` for authentication, role assignments, job lifecycle changes, and resume operations, with automatic redaction of sensitive metadata keys.
+- **Secure PDF & DOCX Resume Upload:** Authenticated candidate uploads supporting `.pdf` and `.docx` formats.
+- **Streaming Upload Size Enforcement:** Enforces the configurable 10 MB maximum file size (`RESUME_MAX_BYTES`) while streaming in 64 KB chunks before buffering the full file in memory, alongside a configurable limit of 5 active uploads per candidate (`RESUME_MAX_ACTIVE_PER_CANDIDATE`).
+- **File Signature & Document Structure Validation:** Rejects empty files, unsupported extensions, spoofed MIME types, invalid PDF signatures/EOF markers, encrypted PDFs (`/Encrypt`), malformed DOCX ZIP containers, zip-slip paths, macro-enabled Word documents (`vbaProject.bin`), encrypted Office packages, and unsafe XML (`<!DOCTYPE`/`<!ENTITY`).
+- **Private Local File Storage:** Stores validated files outside the web root under opaque server-generated UUID keys via a `StorageBackend` abstraction (`LocalPrivateStorage`), with no public download URLs exposed.
+- **SHA-256 Checksum Metadata:** Computes SHA-256 checksums during upload streaming and prevents duplicate validated uploads per candidate.
+- **Candidate-Owned Resume Listing & Activation:** Candidates can list their validated resumes and atomically mark a specific resume as active (enforced by a PostgreSQL partial unique index).
+- **Resume Deletion & Lifecycle Tracking:** Tracks `UPLOADED`, `VALIDATED`, `REJECTED`, and `DELETED` states; deletion removes the file from private storage idempotently and fails explicitly if storage cleanup fails.
+- **Candidate Ownership Checks & Access Restrictions:** Enforces candidate ownership on listing, metadata access, activation, and deletion to prevent cross-candidate IDOR access.
+- **Automated Backend, Frontend & Playwright Testing:** Automated unit, integration, contract, lint, typecheck, production build, and browser end-to-end tests.
 
 ---
 
-## Architecture
+## 3. Recruitment Workflow
 
-RoleBridge is built as a **modular monolith** backed by a single **PostgreSQL 16 (`pgvector`)** database and a **Next.js** web frontend:
-
-- **Backend (`backend/`):** Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2.x, Alembic. Domain modules (`auth`, `jobs`, `resumes`, `audit`, `health`) share core database, error handling, RBAC, and `StorageBackend` abstractions.
-- **Frontend (`frontend/`):** Next.js 15 (App Router), React 19, TypeScript, communicating directly with the FastAPI REST API via cookie + CSRF credentials.
-- **Private Storage:** `StorageBackend` protocol implemented by `LocalPrivateStorage` (mounted to a private Docker volume in development and excluded from Git). No public file download URLs are exposed.
-
-For full architectural details, see [System Architecture](docs/SYSTEM_ARCHITECTURE.md) and [Database Design](docs/DATABASE_DESIGN.md).
+1. **Skill Taxonomy & Job Setup:** Administrators import canonical skills from the O\*NET v29.0 dataset. Recruiters create draft jobs, attach required and preferred qualifications, edit drafts, and publish immutable job versions.
+2. **Candidate Registration & Resume Management:** Candidates register an account (automatically provisioning a separate candidate profile), upload PDF or DOCX resumes through streaming validation, switch their active resume, or delete uploads.
+3. **Review & Auditability:** Reviewers and recruiters inspect published jobs and version history under RBAC boundaries, while administrators inspect append-only `audit_events` for security and operational traceability.
 
 ---
 
-## Technology Stack
+## 4. Architecture
 
-| Layer | Technology |
+RoleBridge is implemented as a modular monolith with a single relational database and private file storage:
+
+- **Frontend:** Next.js, React, TypeScript.
+- **Backend:** Python, FastAPI, Pydantic.
+- **Database:** PostgreSQL 16 with `pgvector` extension.
+- **Migrations:** Alembic.
+- **Authentication:** Server-side sessions, `HttpOnly` cookies, and CSRF protection.
+- **Storage:** Private local storage (`LocalPrivateStorage`) behind a `StorageBackend` abstraction.
+- **Testing:** `pytest`, `Ruff`, TypeScript (`tsc`), `ESLint`, and `Playwright`.
+- **CI:** GitHub Actions.
+
+Detailed technical specifications are available in [System Architecture](docs/SYSTEM_ARCHITECTURE.md), [Database Design](docs/DATABASE_DESIGN.md), and [API Contracts](docs/API_CONTRACTS.md).
+
+---
+
+## 5. Technology Stack
+
+| Component | Technology |
 |---|---|
-| **Frontend** | Next.js 15, React 19, TypeScript |
-| **Backend API** | Python, FastAPI, Pydantic v2, SQLAlchemy 2.x, Alembic |
-| **Database** | PostgreSQL 16 with `pgvector` |
-| **Security** | Argon2id (`argon2-cffi`), `HttpOnly` server-side sessions, CSRF tokens |
-| **Testing & Lint** | `pytest`, `httpx`, `ruff`, `Playwright`, `tsc`, `eslint` |
-| **Infrastructure** | Docker, Docker Compose, GitHub Actions |
+| Frontend | Next.js 15, React 19, TypeScript |
+| Backend API | Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2.x |
+| Database & Migrations | PostgreSQL 16 (`pgvector`), Alembic |
+| Password Hashing | Argon2id (`argon2-cffi`) |
+| Testing & Quality | `pytest`, `httpx`, `Ruff`, `tsc`, `ESLint`, `Playwright` |
+| Containers & CI | Docker, Docker Compose, GitHub Actions |
 
 ---
 
-## Data & Evidence
+## 6. Data Sources & Provenance
 
-- **O\*NET Database v29.0:** Used to seed canonical skill records under the **Creative Commons Attribution 4.0 International (CC BY 4.0)** license. See [NOTICE.md](NOTICE.md) for required attribution.
-- **Test Data:** All automated tests use synthetic fixtures generated in-memory or sample O\*NET v29.0 rows. No real applicant data is stored or committed.
+- **O\*NET Database v29.0:** Canonical skill taxonomy records are seeded from O\*NET v29.0 (`backend/data/onet_v29_sample.tsv`) under the **Creative Commons Attribution 4.0 International (CC BY 4.0)** license. Attribution is maintained in [NOTICE.md](NOTICE.md).
+- **Test Fixtures:** All automated backend and Playwright tests use synthetic data generated in-memory or sample O\*NET v29.0 records. No real candidate documents are stored in the repository.
 
 ---
 
-## Security & Responsible AI
+## 7. Security & Responsible Design
 
-- **Authentication & RBAC:** Server-side `user_sessions` with keyed SHA-256 token digests; role checks enforced on every protected endpoint.
-- **Cookie Settings (Local Dev vs. Production):**
+- **Authentication & CSRF:** Sessions are stored server-side (`user_sessions`) using keyed SHA-256 token digests. State-changing requests require an `X-CSRF-Token` header matching the session CSRF token.
+- **Cookie & CORS Configuration:**
 
 | Setting | Local Development (`http://localhost`) | Production (`https://...`) |
 |---|---|---|
-| `COOKIE_SECURE` | `false` *(required for plain HTTP localhost)* | **`true`** *(enforced at startup when `APP_ENV=production`)* |
+| `COOKIE_SECURE` | `false` *(required for plain HTTP localhost)* | **`true`** *(enforced when `APP_ENV=production`)* |
 | `COOKIE_SAMESITE` | `lax` | `lax` or `strict` |
 | `CORS_ORIGINS` | `http://localhost:3000` | Exact production origin (`*` rejected in production) |
 
-- **Upload Security:** Files are validated while streaming in 64 KB chunks against a configurable 10 MB limit, checked for extension, declared MIME type, binary signatures, ZIP/XML safety, macros, and encryption, and persisted under opaque UUID keys.
+- **Upload Isolation:** Uploaded documents are treated strictly as untrusted data. Storage keys and physical paths are never returned in API responses or written to audit logs.
 
 ---
 
-## Getting Started
+## 8. Local Setup
 
 ### Prerequisites
-- Docker and Docker Compose (recommended), or Python 3.12+ and Node.js 20+ for local development.
+- Docker and Docker Compose (recommended), or Python 3.12+ and Node.js 20+.
 
-### Run with Docker Compose
+### Quick Start with Docker Compose
 
-1. Copy the environment template and set a strong secret key and database password:
+1. Copy the environment template and configure `APP_SECRET_KEY` and `POSTGRES_PASSWORD`:
    ```bash
    cp .env.example .env
    ```
@@ -118,16 +117,20 @@ For full architectural details, see [System Architecture](docs/SYSTEM_ARCHITECTU
    docker compose exec api python -m scripts.import_onet --input data/onet_v29_sample.tsv
    ```
 
-4. Open the application:
+4. Access the running services:
    - **Frontend:** `http://localhost:3000`
-   - **API Docs (OpenAPI):** `http://localhost:8000/api/v1/docs`
-   - **Readiness Check:** `http://localhost:8000/api/v1/health/ready`
+   - **OpenAPI Docs:** `http://localhost:8000/api/v1/docs`
+   - **Readiness Endpoint:** `http://localhost:8000/api/v1/health/ready`
+
+### Troubleshooting
+- **`403 CSRF_FAILED` on mutating requests:** Ensure requests send `credentials: "include"` and the `X-CSRF-Token` header matching the `rb_csrf` cookie.
+- **Session cookie not persisted on `http://localhost`:** Verify `COOKIE_SECURE=false` in `.env` for local HTTP development.
 
 ---
 
-## Testing
+## 9. Testing & Verification
 
-### Backend (`ruff` + `pytest`)
+### Backend
 ```bash
 cd backend
 ruff check app tests scripts
@@ -138,7 +141,7 @@ To run PostgreSQL-specific trigger and `pgvector` tests locally:
 TEST_DATABASE_URL=postgresql+psycopg://rolebridge:test_password@localhost:5432/rolebridge_test pytest -v
 ```
 
-### Frontend (`tsc`, `eslint`, `next build`, `Playwright`)
+### Frontend
 ```bash
 cd frontend
 npm run typecheck
@@ -147,27 +150,41 @@ npm run build
 npm run test:e2e
 ```
 
-### Continuous Integration
-GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) verifies `backend` (`pgvector/pgvector:pg16`, Alembic upgrade/downgrade/re-upgrade, O\*NET idempotency, `ruff`, `pytest`), `frontend` (`typecheck`, `lint`, `build`), and `e2e` (Docker Compose + Playwright).
-- **Latest Verified CI Run:** [Run 50529754237](https://github.com/Parvinder10/RoleBridge/actions/runs/50529754237) (`completed / success`). Passing CI establishes CI verification only, not production deployment.
+### CI Verification
+- **GitHub Actions run:** `50529754237`
+- **Commit:** `168e63f`
+- **Workflow:** https://github.com/Parvinder10/RoleBridge/actions/runs/50529754237
+
+The `backend` (`pgvector/pgvector:pg16`, Alembic upgrade/downgrade/re-upgrade, O\*NET idempotency, `ruff`, `pytest`), `frontend` (`tsc`, `eslint`, `next build`), and `e2e` (Docker Compose + Playwright) jobs all **passed**.
+
+> **Note:** CI verification confirms automated test execution in GitHub Actions only; it does **not** mean production deployment.
 
 ---
 
-## Current Limitations
+## 10. Current Limitations
 
-- Resume parsing, OCR, text extraction, and structured candidate profile generation are **not yet implemented**.
-- Deterministic eligibility evaluation, hybrid retrieval/ranking, and voice assessments are **not yet implemented**.
-- Uploaded files are validated for format, size, and structural safety, **not** scanned by an external antivirus/malware engine.
-- Local file storage (`LocalPrivateStorage`) does not provide cloud KMS encryption at rest; a cloud `StorageBackend` implementation is planned for production deployments.
-- RoleBridge has **not** been deployed to production or audited for legal compliance (e.g., NYC Local Law 144, EU AI Act, GDPR, EEOC).
+The following capabilities are **not yet implemented** in this repository:
+
+- Resume text extraction and OCR.
+- Structured resume profile generation.
+- Skill extraction and normalization.
+- Semantic candidate retrieval.
+- Candidate-job relevance ranking.
+- Automated eligibility assessment.
+- Voice-based assessments.
+- Production malware scanning.
+- Cloud object storage.
+- Production deployment.
+
+Uploaded resumes are validated for format, size, and structural integrity only; they are not parsed or analyzed.
 
 ---
 
-## Roadmap
+## 11. Roadmap
 
-Engineering milestones and detailed specifications are maintained in:
+Planned engineering milestones and design specifications are documented in:
 - [Implementation Roadmap](docs/IMPLEMENTATION_ROADMAP.md)
 - [Product Requirements](docs/PRODUCT_REQUIREMENTS.md)
-- [API Contracts](docs/API_CONTRACTS.md)
 - [Feature Truth Ledger](FEATURE_TRUTH_LEDGER.md)
 - [Claim Verification Ledger](CLAIM_VERIFICATION.md)
+- [Test Strategy](docs/TEST_STRATEGY.md)

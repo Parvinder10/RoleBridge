@@ -18,10 +18,10 @@ export function NavBar({ user }: { user: User | null }) {
   return (
     <header
       style={{
-        background: "#0f172a",
-        borderBottom: "1px solid #1e293b",
+        background: "#111C2C",
+        borderBottom: "1px solid #1B2A41",
         padding: "0.75rem 1rem",
-        color: "#f8fafc",
+        color: "#F7F9FC",
       }}
     >
       <div
@@ -36,12 +36,17 @@ export function NavBar({ user }: { user: User | null }) {
         }}
       >
         <div style={{ display: "flex", gap: "1.25rem", alignItems: "center" }}>
-          <Link href="/" style={{ fontWeight: 700, color: "#ffffff", fontSize: "1.05rem" }}>
+          <Link href="/" style={{ fontWeight: 700, color: "#FFFFFF", fontSize: "1.05rem" }}>
             RoleBridge
           </Link>
           {user && (
-            <Link href="/jobs" style={{ fontSize: "0.9rem", color: "#cbd5e1" }}>
+            <Link href="/jobs" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
               Jobs
+            </Link>
+          )}
+          {user && user.roles.includes("CANDIDATE") && (
+            <Link href="/resumes" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
+              Resumes
             </Link>
           )}
         </div>

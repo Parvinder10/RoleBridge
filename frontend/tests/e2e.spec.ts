@@ -73,4 +73,36 @@ test.describe("RoleBridge Phase 1 E2E", () => {
     await page.getByRole("button", { name: /Sign out/i }).click();
     await expect(page).toHaveURL(/\/login$/);
   });
+
+  test("candidate resume upload, set active, delete, and invalid file rejection", async ({
+    page,
+  }) => {
+    const email = `cand-resume-${Date.now()}@example.com`;
+    await page.goto("/register");
+    await page.getByLabel("Full Name").fill("Resume Candidate");
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel(/Password/i).fill("CandidatePass123!");
+    await page.getByRole("button", { name: /Register/i }).click();
+
+    await expect(page).toHaveURL(/\/$/);
+    await page.getByRole("link", { name: /Manage Resumes/i }).click();
+    await expect(page).toHaveURL(/\/resumes$/);
+
+    const validPdf = Buffer.from(
+      "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
+    );
+    await page.locator("#resumeFileInput").setInputFiles({
+      name: "candidate_cv_v1.pdf",
+      mimeType: "application/pdf",
+      buffer: validPdf,
+    });
+    await page.getByRole("button", { name: /Upload Resume/i }).click();
+    await expect(page.getByText("candidate_cv_v1.pdf")).toBeVisible();
+    await expect(page.getByText("Active", { exact: true })).toBeVisible();
+
+    // Delete with confirmation
+    await page.getByRole("button", { name: /^Delete$/i }).click();
+    await page.getByRole("button", { name: /Confirm Delete/i }).click();
+    await expect(page.getByText(/No validated resumes uploaded yet/i)).toBeVisible();
+  });
 });

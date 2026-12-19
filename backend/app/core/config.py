@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     session_cookie_name: str = "rb_session"
     csrf_cookie_name: str = "rb_csrf"
 
+    # Private resume storage & upload limits (Phase 2.1)
+    resume_storage_root: str = "./storage/resumes"
+    resume_max_bytes: int = 10 * 1024 * 1024
+    resume_max_active_per_candidate: int = 5
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

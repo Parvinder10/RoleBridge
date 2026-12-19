@@ -25,6 +25,9 @@ services:
       - .env
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-rolebridge}:${POSTGRES_PASSWORD:-change_me_in_local_env}@postgres:5432/${POSTGRES_DB:-rolebridge}
+      RESUME_STORAGE_ROOT: /app/storage/resumes
+    volumes:
+      - resume_storage:/app/storage/resumes
     ports:
       - "8000:8000"
     depends_on:
@@ -56,3 +59,4 @@ services:
 
 volumes:
   postgres_data:
+  resume_storage:

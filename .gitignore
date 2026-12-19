@@ -25,3 +25,5 @@ frontend/next-env.d.ts
 *.db
 *.sqlite3
 evals/reports/
+storage/
+backend/storage/

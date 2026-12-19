@@ -53,19 +53,20 @@ Common codes: `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `FORBIDDEN` (403),
 - **`GET /jobs/{job_id}/versions/{version_id}`** *(Role: authenticated)*
   - *Response (200):* Full job version, requirements, and active eligibility rules.
 
-### 2.3 Resumes & Candidate Profile (`/api/v1/candidates`)
-- **`POST /candidates/{candidate_id}/resumes`** *(Role: `candidate` (self), `recruiter`)*
-  - *Headers:* `Idempotency-Key: <uuid>`
-  - *Request:* `multipart/form-data` (`file`: PDF or DOCX, max 10 MB)
-  - *Response (202 Accepted):* `{ "resume_id": "uuid", "parse_status": "pending", "job_id": "uuid" }`
-  - *Errors:* `400 VALIDATION_ERROR` (invalid magic bytes/type/corrupt), `413 PAYLOAD_TOO_LARGE`, `403 FORBIDDEN`.
-- **`GET /candidates/{candidate_id}/resumes/{resume_id}/status`** *(Role: `candidate` (self), `recruiter`)*
-  - *Response (200):* `{ "resume_id": "uuid", "parse_status": "completed|failed", "page_count": 2, "parse_error": null }`
-- **`GET /candidates/{candidate_id}/profile`** *(Role: `candidate` (self), `recruiter`, `hiring_manager`)*
-  - *Response (200):* Extracted work history, education, skills (`direct` vs `inferred`), and `evidence` array (`page_number`, `raw_snippet`, `confidence`).
-- **`PATCH /candidates/{candidate_id}/profile/corrections`** *(Role: `candidate` (self), `recruiter`)*
-  - *Request:* `{ "field_path": "work_history[0].end_date", "corrected_value": "2025-06", "reason": "Date was on page 2 header" }`
-  - *Response (200):* `{ "updated_field": "str", "source": "human_corrected", "audit_event_id": "uuid" }`
+### 2.3 Resumes & Candidate Profile (`/api/v1/resumes` — Phase 2.1 Implemented)
+- **`POST /api/v1/resumes`** *(Role: `CANDIDATE`, requires `X-CSRF-Token`)*
+  - *Request:* `multipart/form-data` (`file`: PDF or DOCX, max 10 MB, max 5 active uploads)
+  - *Response (201 Created):* Sanitized `ResumeOut` (`id`, `candidate_id`, `original_filename`, `detected_file_type`, `file_size_bytes`, `sha256_checksum`, `status`, `is_active`, `created_at`, `updated_at`). Never exposes `storage_key` or physical paths.
+  - *Errors:* `400` (`UNSUPPORTED_FILE_EXTENSION`, `UNSUPPORTED_MIME_TYPE`, `EMPTY_FILE`, `INVALID_PDF_SIGNATURE`, `MALFORMED_PDF`, `INVALID_DOCX_SIGNATURE`, `MALFORMED_DOCX`, `UNSAFE_DOCX_ARCHIVE`, `MACRO_DOCX_UNSUPPORTED`, `UNSAFE_DOCX_XML`), `409` (`DUPLICATE_RESUME`, `MAX_RESUMES_EXCEEDED`), `413` (`FILE_TOO_LARGE`), `422` (`ENCRYPTED_PDF_UNSUPPORTED`, `ENCRYPTED_DOCX_UNSUPPORTED`).
+- **`GET /api/v1/resumes`** *(Role: `CANDIDATE`)*
+  - *Response (200):* List of authenticated candidate's validated, non-deleted `ResumeOut` records.
+- **`GET /api/v1/resumes/{resume_id}`** *(Role: `CANDIDATE` owner, or `RECRUITER`/`REVIEWER`/`ADMIN`)*
+  - *Response (200):* `ResumeOut`. Cross-candidate access returns `403 FORBIDDEN`.
+- **`POST /api/v1/resumes/{resume_id}/activate`** *(Role: `CANDIDATE` owner, requires `X-CSRF-Token`)*
+  - *Response (200):* Marks resume active and deactivates prior active resume atomically.
+- **`DELETE /api/v1/resumes/{resume_id}`** *(Role: `CANDIDATE` owner, requires `X-CSRF-Token`)*
+  - *Response (204):* Idempotently removes file from private `StorageBackend` and marks DB row `DELETED`. Returns `500 STORAGE_DELETE_FAILED` if storage deletion fails.
+- *(Phase 2.2+ planned: `/candidates/{candidate_id}/profile` and field corrections — not yet implemented.)*
 
 ### 2.4 Deterministic Eligibility (`/api/v1/eligibility`)
 - **`POST /jobs/{job_version_id}/eligibility/evaluate`** *(Role: `recruiter`, `admin`)*

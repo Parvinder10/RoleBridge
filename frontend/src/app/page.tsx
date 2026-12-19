@@ -44,10 +44,15 @@ export default function HomePage() {
               Linked Candidate Profile ID: <code>{user.candidate_id}</code>
             </p>
           )}
-          <div style={{ display: "flex", gap: "0.75rem", marginTop: "1rem" }}>
+          <div style={{ display: "flex", gap: "0.75rem", marginTop: "1rem", flexWrap: "wrap" }}>
             <Link href="/jobs" className="btn">
               View Jobs
             </Link>
+            {user.roles.includes("CANDIDATE") && (
+              <Link href="/resumes" className="btn btn-secondary">
+                Manage Resumes
+              </Link>
+            )}
             {canManageJobs && (
               <Link href="/jobs/new" className="btn btn-secondary">
                 Create Draft Job

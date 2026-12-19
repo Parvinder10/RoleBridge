@@ -56,6 +56,20 @@ export interface SkillTaxonomyItem {
   source_version: string;
 }
 
+export interface ResumeItem {
+  id: string;
+  candidate_id: string;
+  original_filename: string;
+  detected_file_type: string;
+  file_size_bytes: number;
+  sha256_checksum: string;
+  status: string;
+  is_active: boolean;
+  failure_reason_code: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 function getCsrfCookie(): string | null {
   if (typeof document === "undefined") return null;
   const match = document.cookie
@@ -112,4 +126,55 @@ export async function apiFetch<T>(
     );
   }
   return data as T;
+}
+
+export function uploadResumeFile(
+  file: File,
+  onProgress?: (percent: number) => void
+): Promise<ResumeItem> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE}/resumes`);
+    xhr.withCredentials = true;
+
+    const csrf = getCsrfCookie();
+    if (csrf) {
+      xhr.setRequestHeader("X-CSRF-Token", csrf);
+    }
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    };
+
+    xhr.onload = () => {
+      let data: { error?: { code?: string; message?: string } } | ResumeItem | null = null;
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        data = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && data) {
+        resolve(data as ResumeItem);
+      } else {
+        const err = (data as { error?: { code?: string; message?: string } } | null)?.error;
+        reject(
+          new ApiError(
+            xhr.status,
+            err?.code || "UPLOAD_FAILED",
+            err?.message || `Upload failed with status ${xhr.status}`
+          )
+        );
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new ApiError(0, "NETWORK_ERROR", "Network error while uploading resume."));
+    };
+
+    const formData = new FormData();
+    formData.append("file", file);
+    xhr.send(formData);
+  });
 }

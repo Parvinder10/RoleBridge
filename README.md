@@ -155,7 +155,7 @@ npm run test:e2e
 - **Commit:** `168e63f`
 - **Workflow:** https://github.com/Parvinder10/RoleBridge/actions/runs/50529754237
 
-The `backend` (`pgvector/pgvector:pg16`, Alembic upgrade/downgrade/re-upgrade, O\*NET idempotency, `ruff`, `pytest`), `frontend` (`tsc`, `eslint`, `next build`), and `e2e` (Docker Compose + Playwright) jobs all **passed**.
+The `backend` (`pgvector/pgvector:pg16`, Alembic upgrade/downgrade/re-upgrade, O\*NET idempotency, `ruff`, `pytest`), `frontend` (`tsc`, `eslint`, `next build`), and `e2e` (Docker Compose + Playwright) jobs all **passed** at application commit `168e63f` (later documentation-only commits do not alter application code).
 
 > **Note:** CI verification confirms automated test execution in GitHub Actions only; it does **not** mean production deployment.
 

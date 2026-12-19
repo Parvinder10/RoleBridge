@@ -43,7 +43,7 @@ On every PR to `main`:
 - **Environment:** Windows, Python 3.14.10, Node v20.20.2, `C:` 6.61 GB free, `D:` 157.72 GB free. Docker and PostgreSQL 16 are **not** installed on this host.
 - **Executed & Passed:**
   - `ruff check app tests scripts` → Exit 0 (`All checks passed!`)
-  - `pytest -v --basetemp=d:\rolebridge\backend\.pytest_tmp` → Exit 0 (**12 passed, 1 skipped** in 5.76s, using SQLite + FastAPI `TestClient`)
+  - `pytest -v --basetemp=.pytest_tmp` → Exit 0 (**12 passed, 1 skipped** in 5.76s, using SQLite + FastAPI `TestClient`)
   - `npm run typecheck` (`tsc --noEmit`), `npm run lint` (`eslint .`), & `npm run build` (`next build`) → Exit 0 (`8/8` static pages generated)
 - **Environment-Blocked / Not Executed Locally:**
   - `test_postgresql_pgvector_and_immutability_triggers` (skipped because `TEST_DATABASE_URL` PostgreSQL 16 is unavailable locally)

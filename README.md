@@ -30,7 +30,8 @@ The following capabilities are implemented and verified in the repository:
 - **SHA-256 Checksum Metadata:** Computes SHA-256 checksums during upload streaming and prevents duplicate validated uploads per candidate.
 - **Candidate-Owned Resume Listing & Activation:** Candidates can list their validated resumes and atomically mark a specific resume as active (enforced by a PostgreSQL partial unique index).
 - **Resume Deletion & Lifecycle Tracking:** Tracks `UPLOADED`, `VALIDATED`, `REJECTED`, and `DELETED` states; deletion removes the file from private storage idempotently and fails explicitly if storage cleanup fails.
-- **Candidate Ownership Checks & Access Restrictions:** Enforces candidate ownership on listing, metadata access, activation, and deletion to prevent cross-candidate IDOR access.
+- **Candidate Ownership Checks & Access Restrictions:** Enforces candidate ownership on listing, metadata access, activation, extraction, evidence review, corrections, and deletion to prevent cross-candidate IDOR access.
+- **PDF & DOCX Text Extraction & Evidence Preservation:** Extracts PDF text with real 1-indexed page boundaries (`pypdf`, BSD-3-Clause) and DOCX paragraphs/tables in document order (`python-docx`, MIT) without inventing physical page numbers. Detects image-only/scanned PDFs (`NO_EXTRACTABLE_TEXT`), versions extraction runs (`resume_extractions`), preserves immutable original text (`resume_evidence_blocks`), stores candidate corrections separately (`resume_evidence_corrections`), and purges extracted PII upon resume deletion.
 - **Automated Backend, Frontend & Playwright Testing:** Automated unit, integration, contract, lint, typecheck, production build, and browser end-to-end tests.
 
 ---
@@ -165,7 +166,7 @@ The `backend` (`pgvector/pgvector:pg16`, Alembic upgrade/downgrade/re-upgrade, O
 
 The following capabilities are **not yet implemented** in this repository:
 
-- Resume text extraction and OCR.
+- OCR for scanned/image-only PDFs.
 - Structured resume profile generation.
 - Skill extraction and normalization.
 - Semantic candidate retrieval.
@@ -176,7 +177,7 @@ The following capabilities are **not yet implemented** in this repository:
 - Cloud object storage.
 - Production deployment.
 
-Uploaded resumes are validated for format, size, and structural integrity only; they are not parsed or analyzed.
+Uploaded resumes undergo structural validation and deterministic text/block extraction only; they are not parsed into structured skills/experience or scored by AI.
 
 ---
 

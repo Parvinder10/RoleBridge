@@ -89,7 +89,14 @@ test.describe("RoleBridge E2E", () => {
     await expect(page).toHaveURL(/\/resumes$/);
 
     const validPdf = Buffer.from(
-      "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
+      "%PDF-1.4\n" +
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
+        "2 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count 1 >>\nendobj\n" +
+        "3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n" +
+        "4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>\nendobj\n" +
+        "5 0 obj\n<< /Length 44 >>\nstream\nBT /F1 12 Tf 72 720 Td (E2E Resume Text) Tj ET\nendstream\nendobj\n" +
+        "xref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000183 00000 n \n0000000308 00000 n \n" +
+        "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n402\n%%EOF\n"
     );
     await page.locator("#resumeFileInput").setInputFiles({
       name: "candidate_cv_v1.pdf",
@@ -101,6 +108,20 @@ test.describe("RoleBridge E2E", () => {
       page.getByRole("cell", { name: "candidate_cv_v1.pdf" })
     ).toBeVisible();
     await expect(page.getByText("Active", { exact: true })).toBeVisible();
+
+    // Navigate to Review Text, extract text, and submit a candidate correction
+    await page.getByRole("link", { name: /Review Text/i }).click();
+    await expect(page).toHaveURL(/\/resumes\/[0-9a-f-]+$/);
+    await page.getByRole("button", { name: /^Extract Text$/i }).click();
+    await expect(page.getByText(/E2E Resume Text/i)).toBeVisible();
+    await page.getByRole("button", { name: /Correct Text/i }).click();
+    await page.getByLabel(/Corrected Text/i).fill("E2E Corrected Resume Text");
+    await page.getByRole("button", { name: /Save Correction/i }).click();
+    await expect(page.getByText("Candidate Corrected")).toBeVisible();
+    await expect(page.getByText("E2E Corrected Resume Text")).toBeVisible();
+
+    await page.getByRole("link", { name: /Back to Resumes/i }).click();
+    await expect(page).toHaveURL(/\/resumes$/);
 
     // Delete with confirmation
     await page.getByRole("button", { name: /^Delete$/i }).click();

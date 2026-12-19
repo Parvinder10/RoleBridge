@@ -70,6 +70,48 @@ export interface ResumeItem {
   updated_at: string;
 }
 
+export interface ResumeExtraction {
+  id: string;
+  resume_id: string;
+  candidate_id: string;
+  extraction_version: number;
+  status: string;
+  extractor_name: string;
+  extractor_version: string;
+  page_count: number | null;
+  block_count: number;
+  error_code: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface EvidenceCorrection {
+  id: string;
+  evidence_block_id: string;
+  corrected_text: string;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface EvidenceBlock {
+  id: string;
+  extraction_id: string;
+  block_index: number;
+  block_type: string;
+  page_number: number | null;
+  raw_text: string;
+  char_start: number;
+  char_end: number;
+  created_at: string;
+  latest_correction: EvidenceCorrection | null;
+}
+
+export interface ResumeEvidenceResponse {
+  resume_id: string;
+  extraction: ResumeExtraction | null;
+  blocks: EvidenceBlock[];
+}
+
 function getCsrfCookie(): string | null {
   if (typeof document === "undefined") return null;
   const match = document.cookie

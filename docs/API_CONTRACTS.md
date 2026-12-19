@@ -66,7 +66,16 @@ Common codes: `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `FORBIDDEN` (403),
   - *Response (200):* Marks resume active and deactivates prior active resume atomically.
 - **`DELETE /api/v1/resumes/{resume_id}`** *(Role: `CANDIDATE` owner, requires `X-CSRF-Token`)*
   - *Response (204):* Idempotently removes file from private `StorageBackend` and marks DB row `DELETED`. Returns `500 STORAGE_DELETE_FAILED` if storage deletion fails.
-- *(Planned: `/candidates/{candidate_id}/profile` and field corrections — not yet implemented.)*
+- **`POST /api/v1/resumes/{resume_id}/extract?force=false`** *(Role: `CANDIDATE` owner, `RECRUITER`, `ADMIN`, requires `X-CSRF-Token`)*
+  - *Response (200):* `ResumeExtractionOut` (`status`: `COMPLETED` or `FAILED` with `error_code` such as `NO_EXTRACTABLE_TEXT` or `CORRUPT_DOCUMENT`). Idempotent when `force=false` and latest is `COMPLETED`.
+- **`GET /api/v1/resumes/{resume_id}/extractions`** *(Role: `CANDIDATE` owner, `RECRUITER`, `REVIEWER`, `ADMIN`)*
+  - *Response (200):* List of `ResumeExtractionOut` versions newest-first.
+- **`GET /api/v1/resumes/{resume_id}/evidence`** *(Role: `CANDIDATE` owner, `RECRUITER`, `REVIEWER`, `ADMIN`)*
+  - *Response (200):* `ResumeEvidenceOut` containing latest `COMPLETED` extraction and `blocks` (`raw_text`, `page_number` for PDF or `null` for DOCX, and `latest_correction`).
+- **`POST /api/v1/resumes/{resume_id}/evidence/{block_id}/corrections`** *(Role: `CANDIDATE` owner, requires `X-CSRF-Token`)*
+  - *Request:* `{ "corrected_text": "str", "reason": "str?" }`
+  - *Response (201):* `EvidenceCorrectionOut`. Original `raw_text` remains immutable.
+- *(Planned: structured profile/skill extraction and field-level normalization — not yet implemented.)*
 
 ### 2.4 Deterministic Eligibility (`/api/v1/eligibility`)
 - **`POST /jobs/{job_version_id}/eligibility/evaluate`** *(Role: `recruiter`, `admin`)*

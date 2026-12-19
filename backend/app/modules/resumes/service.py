@@ -2,12 +2,17 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import UploadFile, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.storage import LocalPrivateStorage, StorageBackend, StorageError
+from app.models.extraction import (
+    ResumeEvidenceBlock,
+    ResumeEvidenceCorrection,
+    ResumeExtraction,
+)
 from app.models.identity import Candidate, RoleName
 from app.models.resumes import Resume
 from app.modules.audit.service import record_audit_event
@@ -331,6 +336,18 @@ def delete_candidate_resume(
     resume.status = "DELETED"
     resume.is_active = False
     resume.deleted_at = datetime.now(UTC)
+
+    # Purge extracted text and candidate corrections immediately when a resume is deleted.
+    block_ids_stmt = select(ResumeEvidenceBlock.id).where(
+        ResumeEvidenceBlock.resume_id == resume.id
+    )
+    db.execute(
+        delete(ResumeEvidenceCorrection).where(
+            ResumeEvidenceCorrection.evidence_block_id.in_(block_ids_stmt)
+        )
+    )
+    db.execute(delete(ResumeEvidenceBlock).where(ResumeEvidenceBlock.resume_id == resume.id))
+    db.execute(delete(ResumeExtraction).where(ResumeExtraction.resume_id == resume.id))
 
     record_audit_event(
         db,

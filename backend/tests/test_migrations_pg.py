@@ -36,6 +36,9 @@ def test_alembic_clean_upgrade_and_constraints_sqlite(tmp_path: Path) -> None:
         "skill_taxonomy",
         "audit_events",
         "resumes",
+        "resume_extractions",
+        "resume_evidence_blocks",
+        "resume_evidence_corrections",
     }.issubset(tables)
 
     SessionLocal = sessionmaker(bind=eng)

@@ -20,6 +20,8 @@ class StorageBackend(Protocol):
 
     def exists(self, storage_key: str) -> bool: ...
 
+    def read_bytes(self, storage_key: str) -> bytes: ...
+
 
 class LocalPrivateStorage:
     """Local private filesystem storage outside any publicly served directory."""
@@ -59,3 +61,12 @@ class LocalPrivateStorage:
     def exists(self, storage_key: str) -> bool:
         target = self._safe_path(storage_key)
         return target.exists()
+
+    def read_bytes(self, storage_key: str) -> bytes:
+        target = self._safe_path(storage_key)
+        try:
+            if not target.exists():
+                raise StorageError("File not found in private storage.")
+            return target.read_bytes()
+        except OSError as exc:
+            raise StorageError("Failed to read file from private storage.") from exc

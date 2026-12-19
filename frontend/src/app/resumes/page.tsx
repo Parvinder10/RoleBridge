@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -257,6 +258,13 @@ export default function ResumesPage() {
                             whiteSpace: "nowrap",
                           }}
                         >
+                          <Link
+                            href={`/resumes/${r.id}`}
+                            className="btn btn-secondary"
+                            style={{ marginRight: "0.5rem" }}
+                          >
+                            Review Text
+                          </Link>
                           {!r.is_active && (
                             <button
                               type="button"

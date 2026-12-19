@@ -1,0 +1,51 @@
+# RoleBridge — Test Strategy
+
+**Status:** Phase 0 Blueprint (Design Only)
+
+---
+
+## 1. Testing Pyramid & Tooling
+
+| Level | Tooling | Scope | Target |
+|---|---|---|---|
+| **Unit Tests** | `pytest` | Deterministic eligibility rules, skill taxonomy alias/related logic, schema & evidence-anchoring validator, file magic-byte validator, score fusion math. | Fast (<10s), zero DB/network required. |
+| **Integration Tests** | `pytest` + Test PostgreSQL (`pgvector`) | SQLAlchemy/SQL queries, FTS + `pgvector` retrieval, job queue leases/expiry/crash recovery/dead-letter handling, RBAC & user/candidate isolation, audit event emission. | Runs in Docker Compose / GitHub Actions. |
+| **Contract & Security Tests** | `pytest` + FastAPI `TestClient` | Every endpoint request/response/error schema, `403` on missing voice consent, audio access audit logging, `400` on malformed PDF/DOCX, adversarial prompt-injection PDFs/DOCX (hidden text, embedded instructions), `Idempotency-Key` deduplication. | 100% of `/api/v1` endpoints covered. |
+| **End-to-End (E2E) Tests** | `Playwright` (TypeScript) | Critical user journeys in real browser against full Docker stack. | Headless Chromium in CI. |
+| **AI & Fairness Evals** | `evals/*.py` | Extraction F1, Recall@10/nDCG@10, paraphrase stability, counterfactual parity, STT WER. | Run on benchmark updates & release gates. |
+
+---
+
+## 2. Critical E2E Test Scenarios (Playwright)
+
+1. **Candidate Resume Upload & Correction Flow:**
+   - Upload synthetic PDF -> poll until `completed` -> verify page-linked evidence renders -> submit field correction -> verify `human_corrected` badge and audit log entry.
+2. **Missing Info -> `INSUFFICIENT_EVIDENCE` Flow:**
+   - Candidate uploads resume missing Python duration dates -> recruiter runs eligibility -> UI displays `INSUFFICIENT_EVIDENCE` (not `NOT_ELIGIBLE`) with missing field explanation.
+3. **Consent-Gated Voice Assessment & Human Review Flow:**
+   - Attempt to start session without consent -> blocked -> grant consent -> submit mock audio -> verify audio access audit event -> review/correct transcript -> verify rubric assessment cites transcript quotes -> submit mandatory human review -> revoke/delete session -> verify `deleted` state.
+4. **Recruiter Override & Audit Trail:**
+   - Recruiter overrides `INSUFFICIENT_EVIDENCE` to `ELIGIBLE` with rationale -> verify `recruiter_reviews` and `audit_events` reflect the change.
+
+---
+
+## 3. CI Pipeline (GitHub Actions)
+
+On every PR to `main`:
+1. Lint & Typecheck: `ruff` + `mypy` (backend), `eslint` + `tsc --noEmit` (frontend).
+2. Unit + Integration tests (`pytest` with `pgvector/pgvector:pg16` service container).
+3. Build Docker images (`frontend`, `api`, `worker`) and run Playwright smoke E2E suite.
+
+---
+
+## 4. Phase 1.1 Verification Record (Local Windows Host)
+
+- **Environment:** Windows, Python 3.14.10, Node v20.20.2, `C:` 6.61 GB free, `D:` 157.72 GB free. Docker and PostgreSQL 16 are **not** installed on this host.
+- **Executed & Passed:**
+  - `ruff check app tests scripts` → Exit 0 (`All checks passed!`)
+  - `pytest -v --basetemp=d:\rolebridge\backend\.pytest_tmp` → Exit 0 (**12 passed, 1 skipped** in 5.76s, using SQLite + FastAPI `TestClient`)
+  - `npm run typecheck` (`tsc --noEmit`), `npm run lint` (`eslint .`), & `npm run build` (`next build`) → Exit 0 (`8/8` static pages generated)
+- **Environment-Blocked / Not Executed Locally:**
+  - `test_postgresql_pgvector_and_immutability_triggers` (skipped because `TEST_DATABASE_URL` PostgreSQL 16 is unavailable locally)
+  - `docker compose up --build` (Docker not installed on host)
+  - `npm run test:e2e` (Playwright E2E requires running full stack)

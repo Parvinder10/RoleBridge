@@ -1,0 +1,129 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: rolebridge
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: rolebridge_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql+psycopg://rolebridge:test_password@localhost:5432/rolebridge_test
+      TEST_DATABASE_URL: postgresql+psycopg://rolebridge:test_password@localhost:5432/rolebridge_test
+      APP_SECRET_KEY: ci_test_secret_key_that_is_at_least_32_bytes_long
+      COOKIE_SECURE: "false"
+      CORS_ORIGINS: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt
+      - name: Lint with ruff
+        working-directory: backend
+        run: ruff check app tests scripts
+      - name: Verify Alembic upgrade, downgrade, and re-upgrade
+        working-directory: backend
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
+      - name: Verify O*NET v29.0 import and repeat-import idempotency
+        working-directory: backend
+        run: |
+          python -m scripts.import_onet --input data/onet_v29_sample.tsv
+          python -c "
+          import json, subprocess
+          out = subprocess.check_output(['python', '-m', 'scripts.import_onet', '--input', 'data/onet_v29_sample.tsv'], text=True)
+          summary = json.loads(out)
+          assert summary['inserted'] == 0, summary
+          assert summary['skipped_existing'] == 18, summary
+          "
+          alembic downgrade base
+          alembic upgrade head
+      - name: Run pytest (including PostgreSQL 16 triggers & pgvector)
+        working-directory: backend
+        run: pytest -v
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Typecheck and lint
+        working-directory: frontend
+        run: npm run typecheck && npm run lint
+      - name: Build Next.js app
+        working-directory: frontend
+        run: npm run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Start Docker Compose stack
+        run: |
+          cp .env.example .env
+          docker compose up -d --build
+      - name: Wait for API and Frontend health
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8000/api/v1/health/ready && curl -sf http://localhost:3000 >/dev/null; then
+              echo "Stack is healthy"
+              break
+            fi
+            sleep 2
+          done
+          curl -sf http://localhost:8000/api/v1/health/ready
+      - name: Seed O*NET and E2E recruiter user
+        run: |
+          docker compose exec -T api python -m scripts.import_onet --input data/onet_v29_sample.tsv
+          docker compose exec -T api python -c "
+          from sqlalchemy import select
+          from app.core.database import SessionLocal
+          from app.core.security import hash_password
+          from app.models.identity import Role, RoleName, User, UserRole
+          with SessionLocal() as db:
+              role = db.scalar(select(Role).where(Role.name == RoleName.RECRUITER.value))
+              user = User(email='recruiter@rolebridge.local', password_hash=hash_password('RecruiterPass123!'))
+              db.add(user)
+              db.flush()
+              db.add(UserRole(user_id=user.id, role_id=role.id))
+              db.commit()
+          "
+      - name: Install Playwright and run E2E tests
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+      - name: Tear down Docker Compose stack
+        if: always()
+        run: docker compose down -v

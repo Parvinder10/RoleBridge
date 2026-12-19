@@ -1,0 +1,250 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.core.security import hash_password, hash_session_token, verify_password
+from app.models.audit import AuditEvent
+from app.models.identity import Candidate, RoleName, User, UserSession
+from app.modules.audit.service import record_audit_event
+from tests.conftest import create_user_with_role
+
+
+def test_argon2id_hashing_and_verification() -> None:
+    hashed = hash_password("MySecurePassword123!")
+    assert hashed.startswith("$argon2id$")
+    assert verify_password("MySecurePassword123!", hashed) is True
+    assert verify_password("WrongPassword123!", hashed) is False
+
+
+def test_production_config_rejects_insecure_defaults() -> None:
+    with pytest.raises(ValidationError):
+        Settings(app_env="production", cookie_secure=False)
+    with pytest.raises(ValidationError):
+        Settings(app_env="production", cookie_secure=True, cors_origins="*")
+
+
+def test_register_creates_separate_candidate_and_ignores_role_escalation(
+    client: TestClient, db_session: Session
+) -> None:
+    resp = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "alice.candidate@example.com",
+            "password": "StrongPassword123!",
+            "full_name": "Alice Candidate",
+            "role": "ADMIN",  # Must be ignored by backend
+        },
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["user"]["roles"] == ["CANDIDATE"]
+    assert data["user"]["candidate_id"] is not None
+
+    # Duplicate registration must return 409 EMAIL_EXISTS
+    dup = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "ALICE.CANDIDATE@example.com",
+            "password": "StrongPassword123!",
+            "full_name": "Alice Duplicate",
+        },
+    )
+    assert dup.status_code == 409
+    assert dup.json()["error"]["code"] == "EMAIL_EXISTS"
+
+    user = db_session.scalar(select(User).where(User.email == "alice.candidate@example.com"))
+    assert user is not None
+    assert user.password_hash != "StrongPassword123!"
+    assert user.password_hash.startswith("$argon2id$")
+
+    candidate = db_session.scalar(select(Candidate).where(Candidate.user_id == user.id))
+    assert candidate is not None
+    assert candidate.full_name == "Alice Candidate"
+
+
+def test_login_logout_csrf_cookies_and_session_invalidation(
+    client: TestClient, db_session: Session
+) -> None:
+    create_user_with_role(
+        db_session,
+        email="recruiter1@example.com",
+        password="RecruiterPassword123!",
+        role_name=RoleName.RECRUITER,
+    )
+
+    # Failed login
+    bad = client.post(
+        "/api/v1/auth/login",
+        json={"email": "recruiter1@example.com", "password": "WrongPassword"},
+    )
+    assert bad.status_code == 401
+    assert bad.json()["error"]["code"] == "INVALID_CREDENTIALS"
+
+    # Successful login + verify Set-Cookie security attributes
+    ok = client.post(
+        "/api/v1/auth/login",
+        json={"email": "recruiter1@example.com", "password": "RecruiterPassword123!"},
+    )
+    assert ok.status_code == 200
+    set_cookies = ok.headers.get_list("set-cookie")
+    session_cookie_hdr = next(c for c in set_cookies if c.startswith("rb_session="))
+    assert "HttpOnly" in session_cookie_hdr
+    assert "SameSite=lax" in session_cookie_hdr
+    assert "Path=/" in session_cookie_hdr
+
+    csrf_token = ok.json()["csrf_token"]
+    assert "rb_session" in client.cookies
+
+    # Mutating request without CSRF header must fail
+    no_csrf = client.post("/api/v1/auth/logout")
+    assert no_csrf.status_code == 403
+    assert no_csrf.json()["error"]["code"] == "CSRF_FAILED"
+
+    # Mutating request with invalid CSRF header must fail
+    bad_csrf = client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": "wrong-csrf"})
+    assert bad_csrf.status_code == 403
+    assert bad_csrf.json()["error"]["code"] == "CSRF_FAILED"
+
+    # Logout with valid CSRF header revokes session
+    logout = client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf_token})
+    assert logout.status_code == 204
+
+    # Subsequent /me request fails
+    me_after = client.get("/api/v1/auth/me")
+    assert me_after.status_code == 401
+
+    # Audit events logged without raw password
+    events = db_session.scalars(
+        select(AuditEvent).where(
+            AuditEvent.action.in_(["LOGIN_FAILED", "LOGIN_SUCCEEDED", "LOGOUT"])
+        )
+    ).all()
+    assert len(events) >= 3
+    for ev in events:
+        assert "RecruiterPassword123!" not in str(ev.event_metadata)
+
+
+def test_expired_and_tampered_session_rejected(client: TestClient, db_session: Session) -> None:
+    user = create_user_with_role(
+        db_session,
+        email="expired.user@example.com",
+        password="ExpiredPassword123!",
+        role_name=RoleName.CANDIDATE,
+    )
+    raw_token = "expired-raw-token-value"
+    db_session.add(
+        UserSession(
+            user_id=user.id,
+            token_hash=hash_session_token(raw_token),
+            csrf_token="csrf-123",
+            expires_at=datetime.now(UTC) - timedelta(minutes=5),
+        )
+    )
+    db_session.commit()
+
+    client.cookies.set("rb_session", raw_token)
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+    client.cookies.set("rb_session", "completely-tampered-token")
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+
+def test_rbac_boundaries_reviewer_recruiter_admin(client: TestClient, db_session: Session) -> None:
+    admin = create_user_with_role(
+        db_session,
+        email="admin@example.com",
+        password="AdminPassword123!",
+        role_name=RoleName.ADMIN,
+    )
+    reviewer = create_user_with_role(
+        db_session,
+        email="reviewer@example.com",
+        password="ReviewerPassword123!",
+        role_name=RoleName.REVIEWER,
+    )
+    target = create_user_with_role(
+        db_session,
+        email="target.user@example.com",
+        password="TargetPassword123!",
+        role_name=RoleName.CANDIDATE,
+    )
+
+    # Candidate cannot assign roles or view audit events
+    login_cand = client.post(
+        "/api/v1/auth/login",
+        json={"email": "target.user@example.com", "password": "TargetPassword123!"},
+    )
+    cand_csrf = login_cand.json()["csrf_token"]
+
+    assign_forbidden = client.post(
+        f"/api/v1/auth/users/{target.id}/roles",
+        json={"role": "ADMIN"},
+        headers={"X-CSRF-Token": cand_csrf},
+    )
+    assert assign_forbidden.status_code == 403
+    assert client.get("/api/v1/audit/events").status_code == 403
+
+    # Reviewer can list jobs but cannot create jobs or view audit events
+    login_rev = client.post(
+        "/api/v1/auth/login",
+        json={"email": "reviewer@example.com", "password": "ReviewerPassword123!"},
+    )
+    rev_csrf = login_rev.json()["csrf_token"]
+    assert client.get("/api/v1/jobs").status_code == 200
+    assert (
+        client.post(
+            "/api/v1/jobs",
+            json={
+                "title": "Unauthorized Job",
+                "description_text": "Reviewer should not be able to create jobs.",
+            },
+            headers={"X-CSRF-Token": rev_csrf},
+        ).status_code
+        == 403
+    )
+    assert client.get("/api/v1/audit/events").status_code == 403
+
+    # Admin can assign REVIEWER role and view audit events
+    login_admin = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@example.com", "password": "AdminPassword123!"},
+    )
+    admin_csrf = login_admin.json()["csrf_token"]
+
+    assign_ok = client.post(
+        f"/api/v1/auth/users/{target.id}/roles",
+        json={"role": "REVIEWER"},
+        headers={"X-CSRF-Token": admin_csrf},
+    )
+    assert assign_ok.status_code == 200
+    assert "REVIEWER" in assign_ok.json()["roles"]
+
+    audit_ok = client.get("/api/v1/audit/events")
+    assert audit_ok.status_code == 200
+    assert any(e["action"] == "ROLE_ASSIGNED" for e in audit_ok.json())
+    assert admin.id is not None and reviewer.id is not None
+
+
+def test_audit_metadata_redacts_sensitive_keys(db_session: Session) -> None:
+    ev = record_audit_event(
+        db_session,
+        actor_id=None,
+        actor_role=None,
+        action="TEST_REDACTION",
+        entity_type="test",
+        entity_id="1",
+        metadata={
+            "password": "secret-password",
+            "token": "secret-token",
+            "safe_field": "visible",
+        },
+    )
+    db_session.commit()
+    assert ev.event_metadata["password"] == "[REDACTED]"
+    assert ev.event_metadata["token"] == "[REDACTED]"
+    assert ev.event_metadata["safe_field"] == "visible"

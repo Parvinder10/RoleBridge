@@ -1,0 +1,19 @@
+Element ID	Canonical Name	Category
+2.B.1.a	Reading Comprehension	Basic Skills
+2.B.1.b	Active Listening	Basic Skills
+2.B.1.c	Writing	Basic Skills
+2.B.1.d	Speaking	Basic Skills
+2.B.1.f	Critical Thinking	Basic Skills
+2.B.2.i	Complex Problem Solving	Cross-Functional Skills
+2.B.3.b	Technology Design	Technical Skills
+2.B.3.e	Programming	Technical Skills
+2.B.3.g	Quality Control Analysis	Technical Skills
+2.B.3.k	Troubleshooting	Technical Skills
+2.B.3.l	Systems Analysis	Systems Skills
+2.B.3.m	Systems Evaluation	Systems Skills
+4.A.2.a.4	Analyzing Data or Information	Work Activities
+43232402	Python	Technology Skills
+43232304	PostgreSQL	Technology Skills
+43232405	TypeScript	Technology Skills
+43232408	Docker	Technology Skills
+43232104	FastAPI	Technology Skills

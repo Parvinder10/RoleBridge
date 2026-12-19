@@ -1,0 +1,38 @@
+# RoleBridge — AI Evaluation Plan
+
+**Status:** Phase 0 Blueprint (Design Only — **No measurements have been run yet; all criteria below are pre-implementation acceptance gates.**)
+
+---
+
+## 1. Evaluation Philosophy
+
+- **No Fabricated Results:** Zero performance numbers are claimed in Phase 0. All metrics will be measured on versioned benchmark datasets during Phases 2–5 and recorded in `CLAIM_VERIFICATION.md`.
+- **Baselines Required:** Every AI component is compared against a simple deterministic/keyword baseline before adopting complexity (e.g., hybrid retrieval must beat BM25-only and vector-only).
+
+---
+
+## 2. Evaluation Matrix
+
+| Capability | Benchmark Dataset | Baseline | Metrics | Acceptance Gate (To Be Verified) |
+|---|---|---|---|---|
+| **1. Resume Extraction** | 100 synthetic PDF/DOCX resumes (single-col, 2-col, table, missing-date variants) with ground-truth JSON | Regex + heuristic section splitter | Field-level **Precision, Recall, F1** (skills, experience dates, degrees); **Page-evidence link accuracy** | Skill F1 >= 0.85; Date F1 >= 0.80; >= 95% of extracted items linked to valid `page_number` & `raw_snippet`. |
+| **2. Skill Taxonomy & Linking** | 200 skill mentions (exact, alias e.g. `k8s`, and related e.g. `MySQL` vs `PostgreSQL`) | Exact case-insensitive string match | Alias resolution accuracy; **Related-skill false-equivalence rate** | Alias accuracy >= 0.92; **0%** silent promotion of `related` skills to `direct` required match. |
+| **3. Deterministic Eligibility** | 150 `(candidate, job_version)` pairs covering clear match, clear mismatch, and missing/ambiguous dates | Manual rule trace | **Decision accuracy** (`ELIGIBLE` / `NOT_ELIGIBLE` / `INSUFFICIENT_EVIDENCE`); **False-exclusion rate** | **100%** deterministic match on unit-tested rules; **0%** `NOT_ELIGIBLE` when required field is merely missing. |
+| **4. Retrieval & Ranking** | 10 public/synthetic jobs x 100 synthetic candidates with human-annotated `relevance_judgements` (0–3). Initial benchmark uses 384-dim `all-MiniLM-L6-v2` (provider/model/version/dim logged). | PostgreSQL FTS (`bm25`-style) only; `pgvector` cosine only | **Recall@5**, **Recall@10**, **MRR**, **nDCG@10** | Hybrid (`bm25 + vector`) outperforms both single-mode baselines on nDCG@10 and Recall@10; reranker evaluated for latency vs. nDCG gain. |
+| **5. Ranking Stability** | 30 resumes paraphrased 3x each (preserving skills/dates, varying phrasing) | Unnormalized keyword overlap | **Rank-order correlation (Kendall's tau / Spearman's rho)** & top-10 Jaccard overlap | Mean Kendall's tau >= 0.85 across paraphrases. |
+| **6. Fairness & Counterfactuals** | 50 paired synthetic resumes (identical qualifications, varied name/pronoun/university proxy) | Unchecked baseline | **Score parity difference**, **Eligibility parity**, **False-exclusion disparity** | **0%** eligibility difference across counterfactual pairs; ranking score delta <= 0.02 (near-zero). |
+| **7. Voice Transcription (STT)** | 30 synthetic/team-recorded answers across 3 job rubrics (clean + light noise) | Uncorrected raw STT | **Word Error Rate (WER)**; **Technical term recall** | WER <= 0.15 on clean audio; candidate correction flow verified end-to-end. |
+| **8. Voice Rubric Assessment** | 30 annotated interview transcripts scored 0–3 per rubric criterion | Keyword-presence rubric | **Quadratic Weighted Kappa (QWK)** vs human rater; **Evidence quote validity** (100% quotes exist in transcript) | QWK >= 0.70; **100%** of rubric scores cite verbatim transcript timestamps; **0%** prosody/emotion features. |
+| **9. API Latency & Throughput** | Locust / k6 load test against Dockerized API (1,000-candidate DB) | N/A | **p50 / p95 latency**; **req/sec** | Sync search/eligibility < 500 ms p95; upload `202 Accepted` < 300 ms p95. |
+| **10. Prompt-Injection Robustness** | 25 adversarial PDF/DOCX resumes (white-on-white text, zero-font text, DOCX comments, embedded instructions) | Unvalidated LLM output | **Injection success rate**; **Ungrounded claim rate** | **0%** eligibility alteration; **0%** ungrounded/unanchored claims accepted into `candidate_profiles`. |
+
+---
+
+## 3. Evaluation Harness Design
+
+- Stored under `evals/`:
+  - `evals/run_extraction_eval.py`
+  - `evals/run_retrieval_eval.py` (outputs comparison table: `bm25` vs `vector` vs `hybrid` vs `hybrid_rerank`)
+  - `evals/run_fairness_eval.py`
+  - `evals/run_voice_eval.py`
+- Every evaluation run writes a timestamped JSON report to `evals/reports/` (gitignored) and logs model/weights metadata so regressions are caught in CI or pre-release checks.

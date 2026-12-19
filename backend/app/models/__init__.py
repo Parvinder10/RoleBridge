@@ -13,11 +13,13 @@ from app.models.profiles import (
     ProfileFieldCorrection,
 )
 from app.models.resumes import Resume
+from app.models.search import CandidateSearchDocument, SearchRun
 
 __all__ = [
     "AuditEvent",
     "Candidate",
     "CandidateProfileEntry",
+    "CandidateSearchDocument",
     "CandidateSkill",
     "Job",
     "JobRequirement",
@@ -29,6 +31,7 @@ __all__ = [
     "ResumeEvidenceCorrection",
     "ResumeExtraction",
     "Role",
+    "SearchRun",
     "SkillTaxonomy",
     "User",
     "UserRole",

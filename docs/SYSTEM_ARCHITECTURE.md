@@ -82,7 +82,7 @@ Inside `backend/app/`:
 - `modules/candidates/`: Candidate profiles, resume upload validation, field corrections.
 - `modules/ingestion/`: PyMuPDF & python-docx parsers, untrusted-text sanitization, structured extraction orchestrator.
 - `modules/eligibility/`: Pure deterministic rule evaluator (no LLM calls in rule decision path).
-- `modules/retrieval/`: PostgreSQL FTS, `pgvector` search, RRF/weighted hybrid fusion, optional cross-encoder reranker, evidence explainer.
+- `modules/search/`: Query parser (`required_skills` vs `preferred_skills`, O\*NET alias normalization), incremental search document indexer (`candidate_search_documents` with `content_hash` deduplication), PostgreSQL weighted FTS (`tsvector` + GIN) + `pgvector` `VECTOR(384)` (HNSW) hybrid RRF (`k=60`) retrieval, and grounded evidence explanations (`search_runs`).
 - `modules/voice/`: Consent verification, interview session state machine, STT integration, rubric evaluator, retention cleanup.
 - `modules/reviews/`: Recruiter overrides, audit log queries, evaluation metrics endpoints.
 - `workers/`: Async task runner polling `background_jobs` with worker leases (`locked_by`, `lease_expires_at`), crash recovery, idempotency keys, retry backoff, and dead-letter handling.
@@ -113,7 +113,7 @@ Inside `backend/app/`:
    - *Benefit:* Guarantees reproducible, auditable `ELIGIBLE` / `NOT_ELIGIBLE` / `INSUFFICIENT_EVIDENCE` outcomes without LLM hallucination. Extraction is strictly isolated from eligibility and ranking; because XML delimiters/nonces alone are insufficient against prompt injection, all LLM outputs must pass strict Pydantic schemas and post-extraction evidence anchoring against raw document text.
    - *Trade-off:* Requires structured extraction to be accurate and human-correctable; mitigated by `INSUFFICIENT_EVIDENCE` fallback and candidate review UI.
 3. **Replaceable 384-dim Embedding Configuration & Index Migration:**
-   - *Benefit:* Initial benchmark uses a 384-dimensional local model (`sentence-transformers/all-MiniLM-L6-v2`) requiring zero paid API keys. Every stored vector records `embedding_provider`, `embedding_model`, `embedding_model_version`, and `embedding_dimension`.
+   - *Benefit:* Current implementation uses a replaceable `EmbeddingProvider` interface (`app/core/embeddings.py`) with `HashingEmbeddingProvider`, a deterministic 384-dimensional feature-hashing baseline (not a neural transformer or language-model embedding, with zero paid API keys or external downloads). Every stored vector records `embedding_provider`, `embedding_model`, `embedding_model_version`, and `embedding_dimension`. When an embedding provider is unavailable, search degrades gracefully to PostgreSQL full-text search (`semantic_available: false`).
    - *Trade-off:* Changing models or dimensions requires re-embedding. *Migration procedure:* Add a shadow vector column (or versioned embedding table), backfill asynchronously via `background_jobs`, build the new HNSW index concurrently, and atomically swap the active column/view before dropping the old index.
 4. **Separation of Auth Identities (`users`) from Candidate Profiles (`candidates`):**
    - *Benefit:* Keeps credentials, tokens, and simple initial RBAC roles separate from recruitment profile data and evidence, allowing recruiter-uploaded candidates without login accounts and enforcing strict privacy boundaries.

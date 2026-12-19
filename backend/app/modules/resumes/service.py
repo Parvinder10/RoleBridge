@@ -21,6 +21,7 @@ from app.models.profiles import (
     ProfileFieldCorrection,
 )
 from app.models.resumes import Resume
+from app.models.search import CandidateSearchDocument
 from app.modules.audit.service import record_audit_event
 from app.modules.resumes.validator import (
     UploadValidationError,
@@ -362,6 +363,9 @@ def delete_candidate_resume(
     db.execute(delete(CandidateSkill).where(CandidateSkill.resume_id == resume.id))
     db.execute(delete(CandidateProfileEntry).where(CandidateProfileEntry.resume_id == resume.id))
     db.execute(delete(ProfileExtraction).where(ProfileExtraction.resume_id == resume.id))
+    db.execute(
+        delete(CandidateSearchDocument).where(CandidateSearchDocument.resume_id == resume.id)
+    )
 
     block_ids_stmt = select(ResumeEvidenceBlock.id).where(
         ResumeEvidenceBlock.resume_id == resume.id

@@ -34,10 +34,16 @@ class Settings(BaseSettings):
     session_cookie_name: str = "rb_session"
     csrf_cookie_name: str = "rb_csrf"
 
-    # Private resume storage & upload limits (Phase 2.1)
+    # Private resume storage & upload limits
     resume_storage_root: str = "./storage/resumes"
     resume_max_bytes: int = 10 * 1024 * 1024
     resume_max_active_per_candidate: int = 5
+
+    # Search & embedding configuration
+    embedding_provider: str = "hashing_384"
+    embedding_model: str = "rolebridge-hash-384"
+    embedding_model_version: str = "1.0.0"
+    embedding_dimension: int = 384
 
     @property
     def cors_origin_list(self) -> list[str]:

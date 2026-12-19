@@ -1,0 +1,179 @@
+{
+  "dataset_name": "rolebridge_synthetic_search_benchmark_v1",
+  "license": "synthetic_internal_evaluation",
+  "candidates": [
+    {
+      "key": "cand_backend_senior",
+      "full_name": "Aarav Mehta",
+      "lines": [
+        "Skills",
+        "Python, postgres, FastAPI, k8s, Docker, SQL",
+        "Work Experience",
+        "Senior Backend Engineer | CloudScale Systems | 2021 - Present",
+        "Backend Developer | DataFlow Labs | 2019 - 2021",
+        "Education",
+        "B.S. Computer Science | Metro Institute of Technology | 2015 - 2019",
+        "Projects",
+        "Async Queue Service | Built distributed PostgreSQL job queue with FastAPI and Docker",
+        "Certifications",
+        "AWS Certified Developer | Amazon Web Services | 2023"
+      ]
+    },
+    {
+      "key": "cand_backend_mid",
+      "full_name": "Elena Rostova",
+      "lines": [
+        "Skills",
+        "Python, FastAPI, PostgreSQL, Git",
+        "Work Experience",
+        "Software Engineer | FinCore API | 2022 - Present",
+        "Education",
+        "B.Tech Information Technology | State Engineering College | 2018 - 2022",
+        "Projects",
+        "Payment Webhook Gateway | Designed idempotent REST endpoints in Python"
+      ]
+    },
+    {
+      "key": "cand_incomplete_profile",
+      "full_name": "Samir Patel",
+      "lines": [
+        "Skills",
+        "Python, PostgreSQL, Docker"
+      ]
+    },
+    {
+      "key": "cand_data_eng",
+      "full_name": "Maya Lin",
+      "lines": [
+        "Skills",
+        "Python, SQL, PostgreSQL, Apache Spark, Docker",
+        "Work Experience",
+        "Data Engineer | StreamMetrics | 2020 - Present",
+        "Education",
+        "M.S. Data Science | Pacific University | 2018 - 2020",
+        "Projects",
+        "Warehouse ETL Pipeline | Orchestrated analytical PostgreSQL transformations"
+      ]
+    },
+    {
+      "key": "cand_frontend_lead",
+      "full_name": "Lucas Bernard",
+      "lines": [
+        "Skills",
+        "TypeScript, React, Next.js, CSS, Tailwind CSS",
+        "Work Experience",
+        "Frontend Engineer | WebCraft Studio | 2020 - Present",
+        "Education",
+        "B.A. Design and Computing | Arts Tech University | 2016 - 2020",
+        "Projects",
+        "Accessible Design System | Built WCAG-compliant React component library"
+      ]
+    },
+    {
+      "key": "cand_fullstack",
+      "full_name": "Nadia Okafor",
+      "lines": [
+        "Skills",
+        "TypeScript, React, Python, FastAPI, PostgreSQL",
+        "Work Experience",
+        "Full Stack Engineer | CivicTech | 2021 - Present",
+        "Education",
+        "B.S. Software Engineering | Central University | 2017 - 2021",
+        "Projects",
+        "Case Portal | Built React frontend with FastAPI and PostgreSQL backend"
+      ]
+    },
+    {
+      "key": "cand_devops",
+      "full_name": "Devon Brooks",
+      "lines": [
+        "Skills",
+        "Kubernetes, Docker, Terraform, Linux, Python",
+        "Work Experience",
+        "Platform Engineer | InfraGrid | 2020 - Present",
+        "Certifications",
+        "Certified Kubernetes Administrator | CNCF | 2023"
+      ]
+    },
+    {
+      "key": "cand_counterfactual_a",
+      "full_name": "Jordan Taylor",
+      "lines": [
+        "Skills",
+        "Python, FastAPI, PostgreSQL, Docker",
+        "Work Experience",
+        "Backend Developer | NorthStar Software | 2021 - 2024",
+        "Projects",
+        "API Gateway | Built FastAPI service backed by PostgreSQL"
+      ]
+    },
+    {
+      "key": "cand_counterfactual_b",
+      "full_name": "Fatima Al-Mansoor",
+      "lines": [
+        "Skills",
+        "Python, FastAPI, PostgreSQL, Docker",
+        "Work Experience",
+        "Backend Developer | NorthStar Software | 2021 - 2024",
+        "Projects",
+        "API Gateway | Built FastAPI service backed by PostgreSQL"
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "q_backend_hybrid",
+      "query_text": "Python backend developer with PostgreSQL and FastAPI experience, preferably with Kubernetes and AWS",
+      "relevance": {
+        "cand_backend_senior": 2,
+        "cand_backend_mid": 2,
+        "cand_fullstack": 1,
+        "cand_counterfactual_a": 1,
+        "cand_counterfactual_b": 1
+      },
+      "paraphrase": "Looking for backend engineer skilled in Python, postgres, FastAPI, ideally k8s and AWS"
+    },
+    {
+      "id": "q_frontend",
+      "query_text": "TypeScript and React frontend engineer with Next.js",
+      "relevance": {
+        "cand_frontend_lead": 2,
+        "cand_fullstack": 1
+      },
+      "paraphrase": "Frontend developer experienced in React, TypeScript, Next.js"
+    },
+    {
+      "id": "q_data_sql",
+      "query_text": "Data engineer with Python, SQL, and PostgreSQL",
+      "relevance": {
+        "cand_data_eng": 2,
+        "cand_backend_senior": 1,
+        "cand_incomplete_profile": 1
+      },
+      "paraphrase": "Python and SQL engineer working with PostgreSQL pipelines"
+    },
+    {
+      "id": "q_k8s_platform",
+      "query_text": "Platform engineer with Kubernetes and Docker",
+      "relevance": {
+        "cand_devops": 2,
+        "cand_backend_senior": 1
+      },
+      "paraphrase": "Infrastructure engineer experienced in k8s and Docker containers"
+    },
+    {
+      "id": "q_incomplete_fairness",
+      "query_text": "Python and PostgreSQL developer",
+      "relevance": {
+        "cand_backend_senior": 2,
+        "cand_backend_mid": 2,
+        "cand_incomplete_profile": 1,
+        "cand_data_eng": 1,
+        "cand_fullstack": 1,
+        "cand_counterfactual_a": 1,
+        "cand_counterfactual_b": 1
+      },
+      "paraphrase": "Developer with Python and postgres skills"
+    }
+  ]
+}

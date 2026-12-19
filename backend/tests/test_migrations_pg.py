@@ -43,6 +43,8 @@ def test_alembic_clean_upgrade_and_constraints_sqlite(tmp_path: Path) -> None:
         "candidate_skills",
         "candidate_profile_entries",
         "profile_field_corrections",
+        "candidate_search_documents",
+        "search_runs",
     }.issubset(tables)
 
     SessionLocal = sessionmaker(bind=eng)
@@ -345,5 +347,133 @@ def test_postgresql_concurrency_resume_activation_and_job_versioning() -> None:
     with ThreadPoolExecutor(max_workers=3) as pool:
         pvers = sorted(pool.map(_extract_prof, [1, 2, 3]))
     assert pvers == [1, 2, 3]
+
+    eng.dispose()
+
+
+@pytest.mark.skipif(
+    not (os.environ.get("TEST_DATABASE_URL") or "").startswith("postgresql"),
+    reason="PostgreSQL 16 not available in local environment (set TEST_DATABASE_URL to run).",
+)
+def test_postgresql_search_fts_pgvector_and_explain() -> None:
+    """PostgreSQL 16 verification: GIN FTS tsvector, pgvector HNSW cosine distance, and EXPLAIN."""
+    pg_url = os.environ["TEST_DATABASE_URL"]
+
+    from app.models.extraction import ResumeEvidenceBlock, ResumeExtraction
+    from app.models.identity import Candidate, User
+    from app.models.profiles import ProfileExtraction
+    from app.models.resumes import Resume
+    from app.modules.profiles.service import extract_profile_from_resume
+    from app.modules.search.service import search_candidates
+    from app.schemas.search import CandidateSearchRequest
+
+    eng = create_engine(pg_url)
+    SessionLocal = sessionmaker(bind=eng, autoflush=False, autocommit=False)
+    uid = uuid.uuid4()
+    cid = uuid.uuid4()
+    rid = uuid.uuid4()
+    rext_id = uuid.uuid4()
+
+    with SessionLocal() as s:
+        email = f"pgsearch_{uid.hex[:8]}@example.com"
+        s.add(User(id=uid, email=email, password_hash="x"))
+        s.flush()
+        s.add(Candidate(id=cid, user_id=uid, full_name="PG Search Candidate", email=email))
+        s.flush()
+        s.add(
+            Resume(
+                id=rid,
+                candidate_id=cid,
+                original_filename="pg.pdf",
+                detected_file_type="pdf",
+                declared_mime_type="application/pdf",
+                file_size_bytes=100,
+                sha256_checksum="d" * 64,
+                storage_key=f"pg_{rid.hex}.pdf",
+                status="VALIDATED",
+                is_active=True,
+            )
+        )
+        s.flush()
+        s.add(
+            ResumeExtraction(
+                id=rext_id,
+                resume_id=rid,
+                candidate_id=cid,
+                extraction_version=1,
+                extractor_name="pypdf",
+                extractor_version="test",
+                status="COMPLETED",
+                page_count=1,
+                block_count=1,
+            )
+        )
+        s.flush()
+        s.add(
+            ResumeEvidenceBlock(
+                id=uuid.uuid4(),
+                extraction_id=rext_id,
+                resume_id=rid,
+                candidate_id=cid,
+                block_index=0,
+                block_type="page",
+                page_number=1,
+                raw_text=(
+                    "Skills\nPython, PostgreSQL, FastAPI, Kubernetes\n"
+                    "Work Experience\nBackend Engineer | PG Labs | 2022 - Present"
+                ),
+                char_start=0,
+                char_end=108,
+            )
+        )
+        s.commit()
+
+    with SessionLocal() as s:
+        out = extract_profile_from_resume(
+            s,
+            resume_id=rid,
+            user_id=uid,
+            actor_role="CANDIDATE",
+            roles={"CANDIDATE"},
+            force=True,
+        )
+        assert isinstance(out.profile_extraction_id, uuid.UUID)
+
+        # Verify GIN and HNSW indexes exist in PostgreSQL
+        idx_rows = (
+            s.execute(
+                text(
+                    "SELECT indexname FROM pg_indexes "
+                    "WHERE tablename = 'candidate_search_documents'"
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert "ix_candidate_search_tsv" in idx_rows
+        assert "ix_candidate_search_embedding_hnsw" in idx_rows
+
+        # Verify hybrid, lexical, and semantic searches on PostgreSQL
+        for mode in ("hybrid", "lexical", "semantic"):
+            res = search_candidates(
+                s,
+                payload=CandidateSearchRequest(query_text="Python PostgreSQL FastAPI", mode=mode),
+                actor_id=uid,
+            )
+            assert res.semantic_available is True
+            assert any(item.candidate_id == cid for item in res.results)
+
+        # Verify PostgreSQL EXPLAIN on FTS query executes cleanly
+        explain_rows = s.execute(
+            text(
+                "EXPLAIN SELECT candidate_id FROM candidate_search_documents "
+                "WHERE search_tsv @@ websearch_to_tsquery('english', 'Python PostgreSQL')"
+            )
+        ).all()
+        assert len(explain_rows) > 0
+
+        # Verify profile extraction row is linked
+        pe = s.get(ProfileExtraction, out.profile_extraction_id)
+        assert pe is not None
 
     eng.dispose()

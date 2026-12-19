@@ -135,4 +135,70 @@ test.describe("RoleBridge E2E", () => {
     await page.getByRole("button", { name: /Confirm Delete/i }).click();
     await expect(page.getByText(/No validated resumes uploaded yet/i)).toBeVisible();
   });
+
+  test("Recruiter searches candidates with hybrid query, inspects evidence, and candidate is denied", async ({
+    page,
+  }) => {
+    const email = `cand-searchable-${Date.now()}@example.com`;
+    await page.goto("/register");
+    await page.getByLabel("Full Name").fill("Searchable Candidate");
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel(/Password/i).fill("CandidatePass123!");
+    await page.getByRole("button", { name: /Register/i }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    // Candidate cannot access /search
+    await page.goto("/search");
+    await expect(
+      page.getByText(/Candidate search is restricted to recruiters, reviewers, and administrators/i)
+    ).toBeVisible();
+
+    // Candidate uploads resume, extracts text, and builds structured profile
+    await page.goto("/resumes");
+    const validPdf = Buffer.from(
+      "%PDF-1.4\n" +
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
+        "2 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count 1 >>\nendobj\n" +
+        "3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n" +
+        "4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>\nendobj\n" +
+        "5 0 obj\n<< /Length 50 >>\nstream\nBT /F1 12 Tf 72 720 Td (Skills: Python, postgres) Tj ET\nendstream\nendobj\n" +
+        "xref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000183 00000 n \n0000000308 00000 n \n" +
+        "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n408\n%%EOF\n"
+    );
+    await page.locator("#resumeFileInput").setInputFiles({
+      name: "searchable_cv.pdf",
+      mimeType: "application/pdf",
+      buffer: validPdf,
+    });
+    await page.getByRole("button", { name: /Upload Resume/i }).click();
+    await expect(page.getByRole("cell", { name: "searchable_cv.pdf" })).toBeVisible();
+
+    await page.getByRole("link", { name: /Review Text/i }).click();
+    await page.getByRole("button", { name: /^Extract Text$/i }).click();
+    await expect(page.getByText(/Skills: Python, postgres/i)).toBeVisible();
+    await page.getByRole("button", { name: /Build Structured Profile/i }).click();
+    await expect(page).toHaveURL(/\/profile$/);
+    await expect(page.getByText("PostgreSQL")).toBeVisible();
+
+    // Log out and log in as seeded recruiter
+    await page.getByRole("button", { name: /Sign out/i }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await page.getByLabel("Email").fill(RECRUITER_EMAIL);
+    await page.getByLabel("Password").fill(RECRUITER_PASSWORD);
+    await page.getByRole("button", { name: /Sign in/i }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    await page.getByRole("link", { name: /Candidate Search/i }).click();
+    await expect(page).toHaveURL(/\/search$/);
+
+    await page
+      .getByLabel(/Role Description or Natural-Language Query/i)
+      .fill("Python developer with postgres");
+    await page.getByRole("button", { name: /Search Candidates/i }).click();
+
+    await expect(page.getByText("Searchable Candidate").first()).toBeVisible();
+    await page.getByRole("button", { name: /PostgreSQL \(EXTRACTED\)/i }).first().click();
+    await expect(page.getByText(/Supporting Evidence/i)).toBeVisible();
+    await expect(page.getByText(/Skills: Python, postgres/i).last()).toBeVisible();
+  });
 });

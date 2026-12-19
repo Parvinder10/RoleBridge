@@ -44,6 +44,14 @@ export function NavBar({ user }: { user: User | null }) {
               Jobs
             </Link>
           )}
+          {user &&
+            (user.roles.includes("RECRUITER") ||
+              user.roles.includes("REVIEWER") ||
+              user.roles.includes("ADMIN")) && (
+              <Link href="/search" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
+                Candidate Search
+              </Link>
+            )}
           {user && user.roles.includes("CANDIDATE") && (
             <>
               <Link href="/resumes" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>

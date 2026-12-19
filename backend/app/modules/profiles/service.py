@@ -23,6 +23,7 @@ from app.modules.profiles.extractor import (
     extract_structured_profile,
 )
 from app.modules.resumes.service import get_candidate_for_user
+from app.modules.search.indexer import sync_candidate_search_document
 from app.schemas.profiles import (
     CandidateProfileEntryOut,
     CandidateSkillOut,
@@ -216,6 +217,8 @@ def extract_profile_from_resume(
             "items_extracted": total_items,
         },
     )
+    db.flush()
+    sync_candidate_search_document(db, candidate_id=resume.candidate_id)
     db.commit()
     db.refresh(profile_ext)
     return ProfileExtractionOut.model_validate(profile_ext)
@@ -417,6 +420,8 @@ def correct_candidate_skill(
         entity_id=skill.id,
         metadata={"candidate_id": str(skill.candidate_id)},
     )
+    db.flush()
+    sync_candidate_search_document(db, candidate_id=skill.candidate_id)
     db.commit()
     db.refresh(skill)
     return CandidateSkillOut.model_validate(skill)
@@ -494,6 +499,8 @@ def correct_candidate_entry(
         entity_id=entry.id,
         metadata={"candidate_id": str(entry.candidate_id), "entry_type": entry.entry_type},
     )
+    db.flush()
+    sync_candidate_search_document(db, candidate_id=entry.candidate_id)
     db.commit()
     db.refresh(entry)
     return CandidateProfileEntryOut.model_validate(entry)

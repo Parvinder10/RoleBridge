@@ -117,34 +117,25 @@ Common codes: `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `FORBIDDEN` (403),
 ### 2.5 Hybrid Retrieval & Ranking (`/api/v1/retrieval`)
 - **`POST /jobs/{job_version_id}/retrieve`** *(Role: `recruiter`, `hiring_manager`)*
   - *Request:*
+### 2.5 Candidate Search & Evidence-Backed Ranking (`/api/v1/search`)
+- **`POST /api/v1/search/candidates`** *(Role: `RECRUITER`, `REVIEWER`, `ADMIN`; `CANDIDATE` receives `403 FORBIDDEN`)*
+  - *Request:*
     ```json
     {
+      "query_text": "Python backend developer with PostgreSQL and FastAPI, preferably k8s",
       "mode": "hybrid",
-      "top_k": 20,
-      "filters": { "eligibility_status": ["ELIGIBLE", "INSUFFICIENT_EVIDENCE"] },
-      "weights": { "bm25": 0.35, "vector": 0.45, "skill_match": 0.20 },
-      "enable_rerank": false
+      "required_skills": ["Python"],
+      "preferred_skills": ["Kubernetes"],
+      "education_keyword": "Computer Science",
+      "certification_keyword": null,
+      "limit": 20,
+      "offset": 0
     }
     ```
-  - *Response (200):*
-    ```json
-    {
-      "retrieval_run_id": "uuid",
-      "mode": "hybrid",
-      "latency_ms": 142,
-      "candidates": [
-        {
-          "candidate_id": "uuid",
-          "rank": 1,
-          "scores": { "bm25": 0.72, "vector": 0.81, "final": 0.77 },
-          "explanation": {
-            "matched_skills": [{ "canonical_name": "PostgreSQL", "source": "direct", "evidence_id": "uuid" }],
-            "evidence_snippets": [{ "evidence_id": "uuid", "page_number": 1, "snippet": "..." }]
-          }
-        }
-      ]
-    }
-    ```
+  - *Response (200):* Returns `search_run_id`, `mode`, `semantic_available`, `semantic_status`, `parsed_query`, `total_count`, `limit`, `offset`, `latency_ms`, and `results[]` containing `rank`, `candidate_id`, `full_name`, `resume_id`, `profile_extraction_id`, `lexical_score`, `lexical_rank`, `semantic_score`, `semantic_rank`, `rrf_score`, `matched_required_skills`, `matched_preferred_skills`, `relevant_entries`, `evidence_references`, and `explanation_text`.
+  - *Errors:* `400 EMPTY_SEARCH_QUERY` if `query_text` is blank and no structured filters are provided; `403 FORBIDDEN` for `CANDIDATE`; `422` for oversized `query_text` (`>1000` chars) or invalid pagination.
+- **`GET /api/v1/search/health`** *(Role: `RECRUITER`, `REVIEWER`, `ADMIN`)*
+  - *Response (200):* `{ "embedding_provider": "hashing_384", "embedding_model": "rolebridge-hash-384", "embedding_dimension": 384, "semantic_available": true, "indexed_candidates_count": 0 }`
 
 ### 2.6 Consent-Based Voice Assessment (`/api/v1/voice`)
 - **`POST /voice/consent`** *(Role: `candidate`)*

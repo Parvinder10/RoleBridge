@@ -59,9 +59,14 @@ export default function HomePage() {
               </>
             )}
             {canManageJobs && (
-              <Link href="/jobs/new" className="btn btn-secondary">
-                Create Draft Job
-              </Link>
+              <>
+                <Link href="/jobs/new" className="btn btn-secondary">
+                  Create Draft Job
+                </Link>
+                <Link href="/search" className="btn btn-secondary">
+                  Candidate Search
+                </Link>
+              </>
             )}
           </div>
         </div>

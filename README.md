@@ -33,6 +33,7 @@ The following capabilities are implemented and verified in the repository:
 - **Candidate Ownership Checks & Access Restrictions:** Enforces candidate ownership on listing, metadata access, activation, extraction, evidence review, corrections, and deletion to prevent cross-candidate IDOR access.
 - **PDF & DOCX Text Extraction & Evidence Preservation:** Extracts PDF text with real 1-indexed page boundaries (`pypdf`, BSD-3-Clause) and DOCX paragraphs/tables in document order (`python-docx`, MIT) without inventing physical page numbers. Detects image-only/scanned PDFs (`NO_EXTRACTABLE_TEXT`), versions extraction runs (`resume_extractions`), preserves immutable original text (`resume_evidence_blocks`), stores candidate corrections separately (`resume_evidence_corrections`), and purges extracted PII upon resume deletion.
 - **Evidence-Linked Structured Candidate Profiles:** Deterministically extracts skills (with controlled O\*NET/alias normalization), work experience, education, projects, and certifications into versioned `profile_extractions`, `candidate_skills`, and `candidate_profile_entries` records anchored to `resume_evidence_blocks`. Uses explicit review statuses (`EXTRACTED`, `UNCERTAIN`, `CORRECTED`, `CONFIRMED`) instead of fabricated confidence scores, leaves missing dates unknown (`null`), and preserves append-only `profile_field_corrections` history.
+- **Hybrid Candidate Search & Evidence-Backed Ranking:** Enables recruiters, reviewers, and administrators (`/search`, `POST /api/v1/search/candidates`) to search candidate profiles using natural-language role descriptions and structured filters (`required_skills`, `preferred_skills`, `education_keyword`, `certification_keyword`). Combines PostgreSQL weighted full-text search (`tsvector` + GIN index) and `pgvector` `VECTOR(384)` cosine similarity (HNSW index, populated by a deterministic 384-dimensional feature-hashing baseline rather than a transformer or language model) via deterministic Reciprocal Rank Fusion (`RRF k=60`), gracefully falls back to lexical search if the embedding provider is unavailable, and grounds every match explanation in traceable `evidence_references`.
 - **Automated Backend, Frontend & Playwright Testing:** Automated unit, integration, contract, lint, typecheck, production build, and browser end-to-end tests.
 
 ---
@@ -41,7 +42,7 @@ The following capabilities are implemented and verified in the repository:
 
 1. **Skill Taxonomy & Job Setup:** Administrators import canonical skills from the O\*NET v29.0 dataset. Recruiters create draft jobs, attach required and preferred qualifications, edit drafts, and publish immutable job versions.
 2. **Candidate Registration & Resume Management:** Candidates register an account (automatically provisioning a separate candidate profile), upload PDF or DOCX resumes through streaming validation, switch their active resume, or delete uploads.
-3. **Review & Auditability:** Reviewers and recruiters inspect published jobs and version history under RBAC boundaries, while administrators inspect append-only `audit_events` for security and operational traceability.
+3. **Candidate Search & Evidence Review:** Recruiters and reviewers search structured candidate profiles with hybrid lexical + semantic retrieval, inspect matched skills and profile entries alongside their supporting resume evidence blocks, and audit `search_runs` and `audit_events` under RBAC boundaries. Search relevance ranking is kept strictly separate from hiring eligibility.
 
 ---
 
@@ -135,8 +136,9 @@ Detailed technical specifications are available in [System Architecture](docs/SY
 ### Backend
 ```bash
 cd backend
-ruff check app tests scripts
+ruff check app tests scripts evals
 pytest -v
+python -m evals.run_search_eval
 ```
 To run PostgreSQL-specific trigger and `pgvector` tests locally:
 ```bash
@@ -168,15 +170,14 @@ The `backend` (`pgvector/pgvector:pg16`, Alembic upgrade/downgrade/re-upgrade, O
 The following capabilities are **not yet implemented** in this repository:
 
 - OCR for scanned/image-only PDFs.
-- Semantic candidate retrieval.
-- Candidate-job relevance ranking.
-- Automated eligibility assessment.
+- External transformer/LLM embedding providers (the current semantic baseline uses `HashingEmbeddingProvider`, a deterministic 384-dimensional feature-hashing baseline rather than a neural transformer or language model; on the synthetic benchmark, lexical search currently achieves higher `nDCG@10` than hybrid).
+- Automated eligibility assessment (`ELIGIBLE` / `NOT_ELIGIBLE` / `INSUFFICIENT_EVIDENCE`).
 - Voice-based assessments.
 - Production malware scanning.
 - Cloud object storage.
 - Production deployment.
 
-Uploaded resumes undergo structural validation, deterministic text/block extraction, and rule-based structured profile extraction with human review; they are not scored or ranked by AI.
+Uploaded resumes undergo structural validation, deterministic text/block extraction, rule-based structured profile extraction, and evidence-grounded hybrid indexing; search relevance scores do not make automated hiring or rejection decisions.
 
 ---
 

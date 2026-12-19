@@ -195,6 +195,74 @@ export interface ProfileItemEvidence {
   correction_history: ProfileFieldCorrection[];
 }
 
+export interface MatchedSkillSummary {
+  id: string;
+  original_text: string;
+  normalized_name: string;
+  evidence_type: string;
+  review_status: string;
+  evidence_block_id: string;
+  source_snippet: string;
+}
+
+export interface RelevantEntrySummary {
+  id: string;
+  entry_type: string;
+  title: string | null;
+  organization: string | null;
+  start_date_text: string | null;
+  end_date_text: string | null;
+  review_status: string;
+  evidence_block_id: string;
+  source_snippet: string;
+}
+
+export interface SearchEvidenceRef {
+  target_type: "skill" | "entry";
+  target_id: string;
+  evidence_block_id: string;
+  resume_id: string;
+  source_snippet: string;
+  review_status: string;
+  evidence_type: string;
+}
+
+export interface CandidateSearchResult {
+  rank: number;
+  candidate_id: string;
+  full_name: string;
+  resume_id: string;
+  profile_extraction_id: string;
+  lexical_score: number | null;
+  lexical_rank: number | null;
+  semantic_score: number | null;
+  semantic_rank: number | null;
+  rrf_score: number;
+  matched_required_skills: MatchedSkillSummary[];
+  matched_preferred_skills: MatchedSkillSummary[];
+  relevant_entries: RelevantEntrySummary[];
+  evidence_references: SearchEvidenceRef[];
+  explanation_text: string;
+}
+
+export interface CandidateSearchResponse {
+  search_run_id: string;
+  mode: string;
+  semantic_available: boolean;
+  semantic_status: string;
+  parsed_query: {
+    required_skills: string[];
+    preferred_skills: string[];
+    education_terms: string[];
+    certification_terms: string[];
+  };
+  total_count: number;
+  limit: number;
+  offset: number;
+  latency_ms: number;
+  results: CandidateSearchResult[];
+}
+
 function getCsrfCookie(): string | null {
   if (typeof document === "undefined") return null;
   const match = document.cookie

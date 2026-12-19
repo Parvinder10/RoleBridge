@@ -1,6 +1,6 @@
 # RoleBridge — API Contracts
 
-**Status:** Phase 0 Blueprint (Design Only)  
+**Document Scope:** API Specification (Implemented endpoints and planned extensions)  
 **Base Path:** `/api/v1`  
 **Format:** JSON (`application/json`), except file uploads (`multipart/form-data`).  
 **Auth:** HTTP-only session cookie (`rb_session`) + CSRF token header (`X-CSRF-Token` matching `rb_csrf` cookie) on mutating requests.
@@ -26,7 +26,7 @@ Common codes: `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `FORBIDDEN` (403),
 
 ## 2. Endpoints by Domain
 
-### 2.1 Authentication (`/api/v1/auth`) — Implemented in Phase 1
+### 2.1 Authentication (`/api/v1/auth`) — Available
 - **`POST /auth/register`**
   - *Request:* `{ "email": "str", "password": "str (>=10 chars)", "full_name": "str" }` *(always assigns `CANDIDATE` role and creates separate `candidates` record)*
   - *Response (201):* `{ "user": { ... }, "csrf_token": "str" }` + `Set-Cookie: rb_session` (`HttpOnly`), `rb_csrf`
@@ -53,7 +53,7 @@ Common codes: `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `FORBIDDEN` (403),
 - **`GET /jobs/{job_id}/versions/{version_id}`** *(Role: authenticated)*
   - *Response (200):* Full job version, requirements, and active eligibility rules.
 
-### 2.3 Resumes & Candidate Profile (`/api/v1/resumes` — Phase 2.1 Implemented)
+### 2.3 Resumes & Candidate Profile (`/api/v1/resumes` — Available)
 - **`POST /api/v1/resumes`** *(Role: `CANDIDATE`, requires `X-CSRF-Token`)*
   - *Request:* `multipart/form-data` (`file`: PDF or DOCX, max 10 MB, max 5 active uploads)
   - *Response (201 Created):* Sanitized `ResumeOut` (`id`, `candidate_id`, `original_filename`, `detected_file_type`, `file_size_bytes`, `sha256_checksum`, `status`, `is_active`, `created_at`, `updated_at`). Never exposes `storage_key` or physical paths.
@@ -66,7 +66,7 @@ Common codes: `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `FORBIDDEN` (403),
   - *Response (200):* Marks resume active and deactivates prior active resume atomically.
 - **`DELETE /api/v1/resumes/{resume_id}`** *(Role: `CANDIDATE` owner, requires `X-CSRF-Token`)*
   - *Response (204):* Idempotently removes file from private `StorageBackend` and marks DB row `DELETED`. Returns `500 STORAGE_DELETE_FAILED` if storage deletion fails.
-- *(Phase 2.2+ planned: `/candidates/{candidate_id}/profile` and field corrections — not yet implemented.)*
+- *(Planned: `/candidates/{candidate_id}/profile` and field corrections — not yet implemented.)*
 
 ### 2.4 Deterministic Eligibility (`/api/v1/eligibility`)
 - **`POST /jobs/{job_version_id}/eligibility/evaluate`** *(Role: `recruiter`, `admin`)*

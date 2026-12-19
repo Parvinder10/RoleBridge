@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 const RECRUITER_EMAIL = process.env.E2E_RECRUITER_EMAIL || "recruiter@example.com";
 const RECRUITER_PASSWORD = process.env.E2E_RECRUITER_PASSWORD || "RecruiterPass123!";
 
-test.describe("RoleBridge Phase 1 E2E", () => {
+test.describe("RoleBridge E2E", () => {
   test("unauthenticated user is redirected from protected landing page to /login", async ({
     page,
   }) => {

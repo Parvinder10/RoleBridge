@@ -1,6 +1,6 @@
 # RoleBridge — AI Evaluation Plan
 
-**Status:** Phase 0 Blueprint (Design Only — **No measurements have been run yet; all criteria below are pre-implementation acceptance gates.**)
+**Document Scope:** AI Evaluation & Fairness Plan (**No measurements have been run yet; all criteria below are pre-implementation acceptance gates.**)
 
 ---
 

@@ -1,6 +1,6 @@
 # RoleBridge — System Architecture
 
-**Status:** Phase 0 Blueprint (Design Only)  
+**Document Scope:** System Architecture Specification  
 **Architecture Style:** Modular Monolith + Single Background Worker (PostgreSQL-backed)
 
 ---

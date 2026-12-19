@@ -1,6 +1,6 @@
 # RoleBridge — Database Design
 
-**Status:** Phase 0 Blueprint (Design Only)  
+**Document Scope:** Relational Schema Specification  
 **Database Engine:** PostgreSQL 16 with `pgvector` and `pg_trgm` extensions.
 
 ---

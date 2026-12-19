@@ -1,6 +1,6 @@
 # RoleBridge — Product Requirements Document (PRD)
 
-**Status:** Phase 0 Blueprint (Design Only — Not Implemented)  
+**Document Scope:** Product Requirements Specification  
 **Target Team:** Small student engineering team (3–5 engineers)  
 **Product Stance:** Decision-support & evidence-linking platform. **Not** an autonomous hiring, auto-rejection, or black-box scoring system.
 

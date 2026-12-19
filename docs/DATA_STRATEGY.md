@@ -1,6 +1,6 @@
 # RoleBridge — Data Strategy
 
-**Status:** Phase 0 Blueprint (Design Only)
+**Document Scope:** Data Provenance & Synthetic Benchmark Strategy
 
 ---
 

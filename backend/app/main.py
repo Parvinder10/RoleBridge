@@ -19,6 +19,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title="RoleBridge API",
+        description="Evidence-Based Recruitment & Candidate Assessment Platform API",
         version="0.1.0",
         docs_url=f"{settings.api_prefix}/docs",
         openapi_url=f"{settings.api_prefix}/openapi.json",

@@ -1,6 +1,6 @@
-# RoleBridge — Implementation Roadmap
+# RoleBridge — Engineering Milestones
 
-**Status:** Phase 0 Complete (Pending Review & Approval)
+**Document Scope:** Internal engineering milestones and dependency plan. See [Feature Truth Ledger](../FEATURE_TRUTH_LEDGER.md) for current implementation and verification status.
 
 ---
 

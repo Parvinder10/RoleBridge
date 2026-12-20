@@ -298,4 +298,36 @@ test.describe("RoleBridge E2E", () => {
     await expect(page.getByText("AWS Certified Solutions Architect")).toBeVisible();
     await expect(page.getByText("Consent Recorded")).toBeVisible();
   });
+
+  test("recruiter creates and approves agentic recruitment workflow and inspects MCP catalog", async ({
+    page,
+  }) => {
+    await page.goto("/login");
+    await page.getByLabel("Email").fill("e2e-recruiter@example.com");
+    await page.getByLabel("Password").fill("RecruiterPass123!");
+    await page.getByRole("button", { name: /Sign In/i }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    // Ensure at least one published job exists
+    await page.goto("/jobs/new");
+    await page.getByLabel("Job Title").fill("E2E Workflow Python Engineer");
+    await page.getByLabel("Description").fill("Python and PostgreSQL engineer for E2E workflow.");
+    await page.getByRole("button", { name: /Create Draft Job/i }).click();
+    await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]+$/);
+    await page.getByRole("button", { name: /Publish Version/i }).click();
+    await expect(page.getByText("Published")).toBeVisible();
+
+    await page.getByRole("link", { name: "Workflows & MCP", exact: true }).click();
+    await expect(page).toHaveURL(/\/workflows$/);
+    await expect(page.getByText(/MCP Server & Tool Catalog/i)).toBeVisible();
+
+    await page.getByLabel(/Workflow Title/i).fill("E2E Agentic Hiring Pipeline");
+    await page.getByRole("button", { name: /Create & Run Workflow/i }).click();
+    await expect(page.getByText(/AWAITING_APPROVAL/i).first()).toBeVisible();
+
+    await page.getByPlaceholder(/Reviewer rationale/i).fill("Approved after verifying evidence.");
+    await page.getByRole("button", { name: /Submit Approval Decision/i }).click();
+    await expect(page.getByText(/COMPLETED/i).first()).toBeVisible();
+    await expect(page.getByText(/Structured Interview Plan/i)).toBeVisible();
+  });
 });

@@ -195,6 +195,106 @@ export interface ExternalVerificationCheckResponse {
   detail: string;
 }
 
+export interface TalentWorkflowItem {
+  id: string;
+  workflow_type: string;
+  definition_version: string;
+  job_id: string;
+  job_version_id: string;
+  created_by: string;
+  title: string;
+  status: string;
+  current_step: string;
+  step_order_json: string[];
+  config_json: Record<string, unknown>;
+  requirement_interpretation_json: Record<string, unknown>;
+  shortlist_json: {
+    items?: Array<{
+      candidate_id: string;
+      search_rank?: number;
+      eligibility_status?: string;
+      missing_requirements?: string[];
+      cited_evidence_ids?: string[];
+      summary?: string;
+    }>;
+  };
+  interview_plan_json: {
+    job_title?: string;
+    rubric_principle?: string;
+    candidate_plans?: Array<{
+      candidate_id: string;
+      focus_skills?: string[];
+      evidence_gap_questions?: string[];
+    }>;
+  };
+  idempotency_key: string | null;
+  retry_count: number;
+  max_retries: number;
+  version: number;
+  last_error: string | null;
+  correlation_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkflowStepItem {
+  id: string;
+  workflow_id: string;
+  step_name: string;
+  step_index: number;
+  status: string;
+  attempt: number;
+  latency_ms: number | null;
+  error_message: string | null;
+  output_json: Record<string, unknown>;
+  evidence_refs_json: Array<Record<string, unknown>>;
+}
+
+export interface WorkflowApprovalItem {
+  id: string;
+  workflow_id: string;
+  action_type: string;
+  status: string;
+  reviewer_role: string | null;
+  rationale: string | null;
+  decided_at: string | null;
+  created_at: string;
+}
+
+export interface McpToolInvocationItem {
+  id: string;
+  correlation_id: string;
+  actor_role: string;
+  tool_name: string;
+  is_write_tool: boolean;
+  status: string;
+  error_code: string | null;
+  latency_ms: number;
+  created_at: string;
+}
+
+export interface TalentWorkflowDetailResponse {
+  workflow: TalentWorkflowItem;
+  steps: WorkflowStepItem[];
+  approvals: WorkflowApprovalItem[];
+  recent_tool_invocations: McpToolInvocationItem[];
+}
+
+export interface McpStatusResponse {
+  protocol_version: string;
+  sdk_name: string;
+  sdk_version: string;
+  transports: string[];
+  tools: Array<{
+    name: string;
+    description: string;
+    is_write_tool: boolean;
+    requires_human_approval: boolean;
+    allowed_roles: string[];
+  }>;
+  recent_invocations: McpToolInvocationItem[];
+}
+
 export interface CandidateSkillItem {
   id: string;
   candidate_id: string;

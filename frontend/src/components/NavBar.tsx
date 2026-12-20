@@ -64,6 +64,9 @@ export function NavBar({ user }: { user: User | null }) {
                 <Link href="/credentials" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
                   Credentials
                 </Link>
+                <Link href="/workflows" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
+                  Workflows & MCP
+                </Link>
                 <Link href="/voice" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
                   Voice
                 </Link>

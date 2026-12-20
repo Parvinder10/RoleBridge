@@ -36,6 +36,12 @@ from app.models.voice import (
     VoiceRubricAssessment,
     VoiceTranscript,
 )
+from app.models.workflows import (
+    McpToolInvocation,
+    TalentWorkflow,
+    WorkflowApproval,
+    WorkflowStep,
+)
 
 __all__ = [
     "AssessmentCriterionResult",
@@ -56,6 +62,7 @@ __all__ = [
     "Job",
     "JobRequirement",
     "JobVersion",
+    "McpToolInvocation",
     "ProfileExtraction",
     "ProfileFieldCorrection",
     "Resume",
@@ -68,6 +75,7 @@ __all__ = [
     "TalentGraphEdge",
     "TalentGraphNode",
     "TalentRecord",
+    "TalentWorkflow",
     "User",
     "UserRole",
     "UserSession",
@@ -76,4 +84,6 @@ __all__ = [
     "VoiceResponse",
     "VoiceRubricAssessment",
     "VoiceTranscript",
+    "WorkflowApproval",
+    "WorkflowStep",
 ]

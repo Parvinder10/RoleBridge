@@ -132,6 +132,16 @@ def dispatch_job(
         from app.modules.talent_graph.service import sync_full_talent_graph
 
         sync_full_talent_graph(db, limit_records=int(payload.get("limit_records") or 5000))
+    elif job_type == "workflow.advance":
+        from app.modules.workflows.orchestrator import advance_workflow
+
+        advance_workflow(
+            db,
+            workflow_id=uuid.UUID(str(payload["workflow_id"])),
+            actor_id=uuid.UUID(str(payload["actor_id"])),
+            actor_role=str(payload.get("actor_role") or "RECRUITER"),
+            roles=set(payload.get("roles") or ["RECRUITER"]),
+        )
     else:
         raise ValueError(f"Unsupported background job type: {job_type}")
 

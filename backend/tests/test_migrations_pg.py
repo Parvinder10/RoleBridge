@@ -63,6 +63,10 @@ def test_alembic_clean_upgrade_and_constraints_sqlite(tmp_path: Path) -> None:
         "talent_graph_edges",
         "candidate_credentials",
         "credential_verification_events",
+        "talent_workflows",
+        "workflow_steps",
+        "workflow_approvals",
+        "mcp_tool_invocations",
     }.issubset(tables)
 
     SessionLocal = sessionmaker(bind=eng)

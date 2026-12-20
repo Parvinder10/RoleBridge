@@ -123,7 +123,7 @@ class SearchRun(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "retrieval_mode IN ('lexical', 'semantic', 'hybrid')",
+            "retrieval_mode IN ('lexical', 'semantic', 'hybrid', 'reranked')",
             name="ck_search_runs_mode_valid",
         ),
     )

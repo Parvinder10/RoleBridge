@@ -4,13 +4,24 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class SearchWeightsIn(BaseModel):
+    w_lexical: float = Field(default=0.65, ge=0.0, le=5.0)
+    w_semantic: float = Field(default=0.35, ge=0.0, le=5.0)
+    w_skill_exact: float = Field(default=0.45, ge=0.0, le=5.0)
+    w_skill_pref: float = Field(default=0.15, ge=0.0, le=5.0)
+    w_provenance: float = Field(default=0.20, ge=0.0, le=5.0)
+    w_experience: float = Field(default=0.10, ge=0.0, le=5.0)
+    w_qualification: float = Field(default=0.10, ge=0.0, le=5.0)
+
+
 class CandidateSearchRequest(BaseModel):
     query_text: str = Field(default="", max_length=1000)
-    mode: Literal["hybrid", "lexical", "semantic"] = "hybrid"
+    mode: Literal["hybrid", "lexical", "semantic", "reranked"] = "hybrid"
     required_skills: list[str] = Field(default_factory=list, max_length=30)
     preferred_skills: list[str] = Field(default_factory=list, max_length=30)
     education_keyword: str | None = Field(default=None, max_length=120)
     certification_keyword: str | None = Field(default=None, max_length=120)
+    weights: SearchWeightsIn | None = None
     limit: int = Field(default=20, ge=1, le=50)
     offset: int = Field(default=0, ge=0)
 
@@ -69,6 +80,11 @@ class CandidateSearchResultOut(BaseModel):
     semantic_score: float | None = None
     semantic_rank: int | None = None
     rrf_score: float
+    final_score: float = 0.0
+    score_breakdown: dict[str, float] = Field(default_factory=dict)
+    provenance_summary: dict[str, int] = Field(default_factory=dict)
+    related_skill_hints: list[dict[str, str]] = Field(default_factory=list)
+    missing_required_skills: list[str] = Field(default_factory=list)
     matched_required_skills: list[MatchedSkillSummary] = Field(default_factory=list)
     matched_preferred_skills: list[MatchedSkillSummary] = Field(default_factory=list)
     relevant_entries: list[RelevantEntrySummary] = Field(default_factory=list)

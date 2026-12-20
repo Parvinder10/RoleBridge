@@ -20,7 +20,7 @@ export default function CandidateSearchPage() {
   const [loadingAuth, setLoadingAuth] = useState(true);
 
   const [queryText, setQueryText] = useState("");
-  const [mode, setMode] = useState<"hybrid" | "lexical" | "semantic">("hybrid");
+  const [mode, setMode] = useState<"hybrid" | "lexical" | "semantic" | "reranked">("hybrid");
   const [requiredSkillsRaw, setRequiredSkillsRaw] = useState("");
   const [preferredSkillsRaw, setPreferredSkillsRaw] = useState("");
   const [educationKeyword, setEducationKeyword] = useState("");
@@ -160,10 +160,11 @@ export default function CandidateSearchPage() {
                     className="select"
                     value={mode}
                     onChange={(e) =>
-                      setMode(e.target.value as "hybrid" | "lexical" | "semantic")
+                      setMode(e.target.value as "hybrid" | "lexical" | "semantic" | "reranked")
                     }
                   >
                     <option value="hybrid">Hybrid (RRF)</option>
+                    <option value="reranked">Calibrated Reranked (Evidence + Provenance)</option>
                     <option value="lexical">Lexical (PostgreSQL FTS)</option>
                     <option value="semantic">Semantic (pgvector)</option>
                   </select>
@@ -335,6 +336,9 @@ export default function CandidateSearchPage() {
                       </div>
                     </div>
                     <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center" }}>
+                      {r.final_score !== undefined && (
+                        <span className="badge">Score: {r.final_score.toFixed(4)}</span>
+                      )}
                       <span className="badge">RRF: {r.rrf_score.toFixed(4)}</span>
                       <Link
                         href={`/assessments?candidate_id=${r.candidate_id}`}
@@ -357,6 +361,35 @@ export default function CandidateSearchPage() {
                   </div>
 
                   <p style={{ margin: "0.5rem 0", fontSize: "0.9rem" }}>{r.explanation_text}</p>
+
+                  {r.provenance_summary && Object.keys(r.provenance_summary).length > 0 && (
+                    <div style={{ marginBottom: "0.4rem", fontSize: "0.8rem", color: "#475569" }}>
+                      <strong>Evidence Provenance:</strong>{" "}
+                      {Object.entries(r.provenance_summary).map(([k, count]) => (
+                        <span key={k} className="badge" style={{ marginRight: "0.3rem" }}>
+                          {k}: {count}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {r.missing_required_skills && r.missing_required_skills.length > 0 && (
+                    <div style={{ marginBottom: "0.4rem", fontSize: "0.82rem", color: "#92400E" }}>
+                      <strong>Missing Required Skills:</strong>{" "}
+                      {r.missing_required_skills.join(", ")}
+                    </div>
+                  )}
+
+                  {r.related_skill_hints && r.related_skill_hints.length > 0 && (
+                    <div style={{ marginBottom: "0.4rem", fontSize: "0.82rem", color: "#475569" }}>
+                      <strong>Related Skill Hints (Advisory / Inferred):</strong>{" "}
+                      {r.related_skill_hints
+                        .map(
+                          (h) => `${h.related_candidate_skill} -> ${h.required_skill}`
+                        )
+                        .join("; ")}
+                    </div>
+                  )}
 
                   {r.matched_required_skills.length > 0 && (
                     <div style={{ marginBottom: "0.4rem", fontSize: "0.85rem" }}>

@@ -42,6 +42,33 @@ _STOPWORDS = {
     "projects",
     "project",
 }
+_GENERIC_ROLE_TERMS = {
+    "systems",
+    "system",
+    "developer",
+    "developers",
+    "engineer",
+    "engineers",
+    "programmer",
+    "programmers",
+    "software",
+    "senior",
+    "junior",
+    "staff",
+    "principal",
+    "lead",
+    "looking",
+    "skilled",
+    "working",
+    "using",
+    "role",
+    "candidate",
+    "candidates",
+    "build",
+    "building",
+    "built",
+    "based",
+}
 
 
 @dataclass
@@ -52,6 +79,8 @@ class ParsedSearchQuery:
     education_terms: list[str] = field(default_factory=list)
     certification_terms: list[str] = field(default_factory=list)
     lexical_terms: list[str] = field(default_factory=list)
+    expanded_aliases: dict[str, list[str]] = field(default_factory=dict)
+    min_years_hint: float | None = None
 
 
 def parse_search_query(
@@ -106,11 +135,27 @@ def parse_search_query(
     cert_terms = list(dict.fromkeys(m.group(0) for m in _CERT_TERMS_RE.finditer(raw)))
 
     tokens = re.findall(r"[A-Za-z0-9_+#.-]+", raw.lower())
-    lex_terms = list(dict.fromkeys(t for t in tokens if len(t) >= 2 and t not in _STOPWORDS))
+    raw_lex_terms = list(dict.fromkeys(t for t in tokens if len(t) >= 2 and t not in _STOPWORDS))
+    specific_lex_terms = [t for t in raw_lex_terms if t not in _GENERIC_ROLE_TERMS]
+    lex_terms = (
+        specific_lex_terms if (specific_lex_terms or req_skills or pref_skills) else raw_lex_terms
+    )
+
+    canon_to_surfaces: dict[str, list[str]] = {}
+    for canonical, surface, _is_alias, _pat in patterns:
+        canon_to_surfaces.setdefault(canonical, []).append(surface)
+
+    expanded_aliases: dict[str, list[str]] = {}
     for sk in [*req_skills, *pref_skills]:
-        for tok in re.findall(r"[A-Za-z0-9_+#.-]+", sk.lower()):
-            if tok not in lex_terms:
-                lex_terms.append(tok)
+        surfaces = canon_to_surfaces.get(sk, [sk])
+        expanded_aliases[sk] = surfaces
+        for s_item in surfaces:
+            for tok in re.findall(r"[A-Za-z0-9_+#.-]+", s_item.lower()):
+                if len(tok) >= 2 and tok not in lex_terms and tok not in _STOPWORDS:
+                    lex_terms.append(tok)
+
+    years_match = re.search(r"\b(\d+(?:\.\d+)?)\s*\+?\s*years?\b", raw, re.IGNORECASE)
+    min_years_hint = float(years_match.group(1)) if years_match else None
 
     return ParsedSearchQuery(
         raw_query=raw,
@@ -119,4 +164,6 @@ def parse_search_query(
         education_terms=edu_terms,
         certification_terms=cert_terms,
         lexical_terms=lex_terms,
+        expanded_aliases=expanded_aliases,
+        min_years_hint=min_years_hint,
     )

@@ -238,6 +238,16 @@ export interface CandidateSearchResult {
   semantic_score: number | null;
   semantic_rank: number | null;
   rrf_score: number;
+  final_score?: number;
+  score_breakdown?: Record<string, number>;
+  provenance_summary?: Record<string, number>;
+  related_skill_hints?: Array<{
+    required_skill: string;
+    related_candidate_skill: string;
+    provenance_status: string;
+    note: string;
+  }>;
+  missing_required_skills?: string[];
   matched_required_skills: MatchedSkillSummary[];
   matched_preferred_skills: MatchedSkillSummary[];
   relevant_entries: RelevantEntrySummary[];

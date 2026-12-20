@@ -1,6 +1,8 @@
 import math
+import re
 import time
 import uuid
+from collections import Counter
 
 from fastapi import status
 from sqlalchemy import Float, func, select, text
@@ -24,9 +26,28 @@ from app.schemas.search import (
     RelevantEntrySummary,
     SearchEvidenceRef,
     SearchHealthOut,
+    SearchWeightsIn,
 )
 
 RRF_K = 60
+
+MIN_SEMANTIC_SIM = 0.11
+_PROVENANCE_WEIGHTS = {
+    "VERIFIED": 1.0,
+    "EXTRACTED": 0.85,
+    "UNCERTAIN": 0.45,
+    "INFERRED": 0.35,
+}
+
+
+def _classify_skill_provenance(sk: CandidateSkill) -> str:
+    if sk.review_status in ("CONFIRMED", "CORRECTED"):
+        return "VERIFIED"
+    if sk.evidence_type == "INFERRED":
+        return "INFERRED"
+    if sk.review_status == "UNCERTAIN":
+        return "UNCERTAIN"
+    return "EXTRACTED"
 
 
 def _cosine_similarity(a: list[float], b: list[float]) -> float:
@@ -38,6 +59,13 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float:
     if na == 0.0 or nb == 0.0:
         return 0.0
     return dot / (na * nb)
+
+
+def _word_boundary_match_count(term: str, haystack: str) -> int:
+    if not term or not haystack:
+        return 0
+    pat = re.compile(rf"(?<![a-z0-9_]){re.escape(term)}(?![a-z0-9_+])", re.IGNORECASE)
+    return len(pat.findall(haystack))
 
 
 def _lexical_candidates(
@@ -69,7 +97,7 @@ def _lexical_candidates(
         rows = db.execute(stmt).all()
         return [(r[0], round(float(r[1]), 6)) for r in rows if float(r[1]) > 0.0]
 
-    # SQLite fallback for local unit tests
+    # SQLite word-boundary weighted lexical fallback (avoids naive substring collisions)
     docs = db.scalars(
         select(CandidateSearchDocument).where(
             CandidateSearchDocument.candidate_id.in_(eligible_candidate_ids)
@@ -77,18 +105,17 @@ def _lexical_candidates(
     ).all()
     scored: list[tuple[uuid.UUID, float]] = []
     for d in docs:
-        sk_low = d.weighted_skills_text.lower()
-        ti_low = d.weighted_titles_text.lower()
-        de_low = d.weighted_details_text.lower()
         score = 0.0
         for term in query_terms:
-            t = term.lower()
-            if t in sk_low:
-                score += 1.0
-            elif t in ti_low:
-                score += 0.6
-            elif t in de_low:
-                score += 0.3
+            sk_hits = _word_boundary_match_count(term, d.weighted_skills_text)
+            ti_hits = _word_boundary_match_count(term, d.weighted_titles_text)
+            de_hits = _word_boundary_match_count(term, d.weighted_details_text)
+            if sk_hits:
+                score += 1.2 * min(sk_hits, 2)
+            if ti_hits:
+                score += 0.7 * min(ti_hits, 2)
+            if de_hits:
+                score += 0.35 * min(de_hits, 2)
         if score > 0.0:
             scored.append((d.candidate_id, round(score, 6)))
     scored.sort(key=lambda x: (-x[1], str(x[0])))
@@ -130,7 +157,11 @@ def _semantic_candidates(
             .limit(200)
         )
         rows = db.execute(stmt).all()
-        return [(r[0], round(float(r[1]), 6)) for r in rows], True, "OK"
+        return (
+            [(r[0], round(float(r[1]), 6)) for r in rows if float(r[1]) >= MIN_SEMANTIC_SIM],
+            True,
+            "OK",
+        )
 
     docs = db.scalars(
         select(CandidateSearchDocument).where(
@@ -143,9 +174,24 @@ def _semantic_candidates(
     for d in docs:
         if d.embedding:
             sim = _cosine_similarity(qvec, d.embedding)
-            scored.append((d.candidate_id, round(sim, 6)))
+            if sim >= MIN_SEMANTIC_SIM:
+                scored.append((d.candidate_id, round(sim, 6)))
     scored.sort(key=lambda x: (-x[1], str(x[0])))
     return scored[:200], True, "OK"
+
+
+def _assign_tied_ranks(items: list[tuple[uuid.UUID, float]]) -> dict[uuid.UUID, tuple[int, float]]:
+    """Assign competition ranks so identical scores receive identical ranks."""
+    ranked: dict[uuid.UUID, tuple[int, float]] = {}
+    prev_score: float | None = None
+    current_rank = 0
+    for idx, (cid, score) in enumerate(items, start=1):
+        rounded = round(score, 6)
+        if prev_score is None or rounded != prev_score:
+            current_rank = idx
+            prev_score = rounded
+        ranked[cid] = (current_rank, rounded)
+    return ranked
 
 
 def search_candidates(
@@ -169,7 +215,18 @@ def search_candidates(
             "Provide a search query or at least one structured filter.",
         )
 
+    weights = payload.weights or SearchWeightsIn()
+
     taxonomy_rows = db.scalars(select(SkillTaxonomy)).all()
+    tax_by_id = {str(t.id): t.canonical_name for t in taxonomy_rows}
+    related_skill_map: dict[str, set[str]] = {}
+    for t in taxonomy_rows:
+        for rel_id in t.related_skill_ids or []:
+            rel_name = tax_by_id.get(str(rel_id))
+            if rel_name:
+                related_skill_map.setdefault(t.canonical_name.lower(), set()).add(rel_name)
+                related_skill_map.setdefault(rel_name.lower(), set()).add(t.canonical_name)
+
     parsed = parse_search_query(
         payload.query_text,
         explicit_required_skills=payload.required_skills,
@@ -250,7 +307,7 @@ def search_candidates(
         [*parsed.required_skills, *parsed.preferred_skills]
     )
 
-    if payload.mode in ("lexical", "hybrid"):
+    if payload.mode in ("lexical", "hybrid", "reranked"):
         lex_list = _lexical_candidates(
             db,
             eligible_candidate_ids=eligible_cids,
@@ -258,52 +315,39 @@ def search_candidates(
             raw_query=query_for_search,
         )
 
-    if payload.mode in ("semantic", "hybrid"):
+    if payload.mode in ("semantic", "hybrid", "reranked"):
+        semantic_query = (
+            " ".join(parsed.lexical_terms) if parsed.lexical_terms else query_for_search
+        )
         sem_list, semantic_available, semantic_status = _semantic_candidates(
             db,
             eligible_candidate_ids=eligible_cids,
-            query_text=query_for_search,
+            query_text=semantic_query,
         )
-        # If semantic failed or unavailable in hybrid mode, lexical results still surface
         if payload.mode == "semantic" and not semantic_available:
             sem_list = []
 
-    lex_rank_map = {cid: (idx + 1, score) for idx, (cid, score) in enumerate(lex_list)}
-    sem_rank_map = {cid: (idx + 1, score) for idx, (cid, score) in enumerate(sem_list)}
+    lex_rank_map = _assign_tied_ranks(lex_list)
+    sem_rank_map = _assign_tied_ranks(sem_list)
 
     candidate_pool = set(lex_rank_map.keys()) | set(sem_rank_map.keys())
     if not payload.query_text.strip() and has_filters and not candidate_pool:
         candidate_pool = eligible_cids
 
-    scored_pool: list[tuple[uuid.UUID, float]] = []
-    for cid in candidate_pool:
-        lr = lex_rank_map.get(cid)
-        sr = sem_rank_map.get(cid)
-        rrf = (1.0 / (RRF_K + lr[0]) if lr else 0.0) + (1.0 / (RRF_K + sr[0]) if sr else 0.0)
-        scored_pool.append((cid, round(rrf, 6)))
-
-    scored_pool.sort(key=lambda x: (-x[1], str(x[0])))
-    total_count = len(scored_pool)
-    page_slice = scored_pool[payload.offset : payload.offset + payload.limit]
-    page_cids = [cid for cid, _ in page_slice]
-
-    # Batch-load candidate identities, skills, and entries (no N+1 queries)
-    candidates_by_id = {
-        c.id: c for c in db.scalars(select(Candidate).where(Candidate.id.in_(page_cids))).all()
-    }
-    page_ext_ids = [doc_by_cid[c].profile_extraction_id for c in page_cids]
+    # Batch-load skills & entries for the retrieved candidate pool (<= 200)
+    pool_cids = list(candidate_pool)
+    pool_ext_ids = [doc_by_cid[c].profile_extraction_id for c in pool_cids]
     skills_by_cid: dict[uuid.UUID, list[CandidateSkill]] = {}
-    if page_ext_ids:
+    entries_by_cid: dict[uuid.UUID, list[CandidateProfileEntry]] = {}
+
+    if pool_ext_ids:
         for sk in db.scalars(
-            select(CandidateSkill).where(CandidateSkill.profile_extraction_id.in_(page_ext_ids))
+            select(CandidateSkill).where(CandidateSkill.profile_extraction_id.in_(pool_ext_ids))
         ).all():
             skills_by_cid.setdefault(sk.candidate_id, []).append(sk)
-
-    entries_by_cid: dict[uuid.UUID, list[CandidateProfileEntry]] = {}
-    if page_ext_ids:
         for ent in db.scalars(
             select(CandidateProfileEntry).where(
-                CandidateProfileEntry.profile_extraction_id.in_(page_ext_ids)
+                CandidateProfileEntry.profile_extraction_id.in_(pool_ext_ids)
             )
         ).all():
             entries_by_cid.setdefault(ent.candidate_id, []).append(ent)
@@ -311,14 +355,142 @@ def search_candidates(
     req_set = {s.lower() for s in parsed.required_skills}
     pref_set = {s.lower() for s in parsed.preferred_skills}
 
+    # Compute weighted RRF + calibrated evidence features
+    raw_rrf_by_cid: dict[uuid.UUID, float] = {}
+    for cid in pool_cids:
+        lr = lex_rank_map.get(cid)
+        sr = sem_rank_map.get(cid)
+        if payload.mode == "lexical":
+            rrf = weights.w_lexical * (1.0 / (RRF_K + lr[0]) if lr else 0.0)
+        elif payload.mode == "semantic":
+            rrf = weights.w_semantic * (1.0 / (RRF_K + sr[0]) if sr else 0.0)
+        else:
+            rrf = (weights.w_lexical / (RRF_K + lr[0]) if lr else 0.0) + (
+                weights.w_semantic / (RRF_K + sr[0]) if sr else 0.0
+            )
+        raw_rrf_by_cid[cid] = round(rrf, 6)
+
+    max_rrf = max(raw_rrf_by_cid.values(), default=0.0)
+
+    scored_entries: list[tuple[uuid.UUID, float, float, dict[str, float]]] = []
+    for cid in pool_cids:
+        rrf = raw_rrf_by_cid[cid]
+        lr = lex_rank_map.get(cid)
+        sr = sem_rank_map.get(cid)
+        cand_skills = skills_by_cid.get(cid, [])
+        cand_entries = entries_by_cid.get(cid, [])
+
+        # Best provenance weight per normalized skill name
+        best_skill_prov: dict[str, float] = {}
+        for sk in cand_skills:
+            p_label = _classify_skill_provenance(sk)
+            p_w = _PROVENANCE_WEIGHTS[p_label]
+            k_low = sk.normalized_name.lower()
+            if p_w > best_skill_prov.get(k_low, 0.0):
+                best_skill_prov[k_low] = p_w
+
+        req_cov = (
+            sum(best_skill_prov.get(r, 0.0) for r in req_set) / len(req_set)
+            if req_set
+            else (
+                sum(best_skill_prov.values()) / max(len(best_skill_prov), 1)
+                if best_skill_prov
+                else 0.0
+            )
+        )
+        pref_cov = (
+            sum(best_skill_prov.get(p, 0.0) for p in pref_set) / len(pref_set) if pref_set else 0.0
+        )
+
+        # Provenance quality over matched skills (never overweights UNCERTAIN/INFERRED)
+        matched_weights = [best_skill_prov[s] for s in (req_set | pref_set) if s in best_skill_prov]
+        prov_score = (
+            sum(matched_weights) / len(matched_weights)
+            if matched_weights
+            else (sum(best_skill_prov.values()) / len(best_skill_prov) if best_skill_prov else 0.0)
+        )
+
+        # Advisory related-skill hint bonus (strictly subordinate to direct required matches)
+        related_hits = 0
+        for r in req_set:
+            if r not in best_skill_prov:
+                rels = related_skill_map.get(r, set())
+                if any(rel.lower() in best_skill_prov for rel in rels):
+                    related_hits += 1
+        advisory_related_bonus = min(0.08, 0.04 * related_hits)
+
+        # Experience & qualification relevance from CandidateProfileEntry
+        exp_text = " ".join(
+            f"{e.title or ''} {e.organization or ''} {e.description or ''}"
+            for e in cand_entries
+            if e.entry_type in ("experience", "project")
+        )
+        exp_hits = sum(
+            1 for t in parsed.lexical_terms if _word_boundary_match_count(t, exp_text) > 0
+        )
+        exp_ratio = exp_hits / max(len(parsed.lexical_terms), 1) if parsed.lexical_terms else 0.0
+
+        qual_text = " ".join(
+            f"{e.title or ''} {e.organization or ''} {e.source_snippet}"
+            for e in cand_entries
+            if e.entry_type in ("education", "certification")
+        )
+        qual_terms = [*parsed.education_terms, *parsed.certification_terms]
+        qual_hits = sum(1 for qt in qual_terms if _word_boundary_match_count(qt, qual_text) > 0)
+        qual_ratio = qual_hits / max(len(qual_terms), 1) if qual_terms else 0.0
+
+        norm_hybrid = (rrf / max_rrf) if max_rrf > 0.0 else 0.0
+        breakdown = {
+            "lexical_component": round(
+                weights.w_lexical * (1.0 / (RRF_K + lr[0]) if lr else 0.0), 6
+            ),
+            "semantic_component": round(
+                weights.w_semantic * (1.0 / (RRF_K + sr[0]) if sr else 0.0), 6
+            ),
+            "exact_skill_component": round(weights.w_skill_exact * req_cov, 6),
+            "preferred_skill_component": round(weights.w_skill_pref * pref_cov, 6),
+            "provenance_component": round(weights.w_provenance * prov_score, 6),
+            "experience_component": round(weights.w_experience * exp_ratio, 6),
+            "qualification_component": round(weights.w_qualification * qual_ratio, 6),
+            "related_advisory_component": round(advisory_related_bonus, 6),
+        }
+
+        if payload.mode == "reranked":
+            final_score = round(
+                0.35 * norm_hybrid
+                + breakdown["exact_skill_component"]
+                + breakdown["preferred_skill_component"]
+                + breakdown["provenance_component"]
+                + breakdown["experience_component"]
+                + breakdown["qualification_component"]
+                + breakdown["related_advisory_component"],
+                6,
+            )
+        else:
+            final_score = rrf
+
+        scored_entries.append((cid, final_score, rrf, breakdown))
+
+    scored_entries.sort(key=lambda x: (-x[1], -x[2], str(x[0])))
+    total_count = len(scored_entries)
+    page_slice = scored_entries[payload.offset : payload.offset + payload.limit]
+    page_cids = [cid for cid, _, _, _ in page_slice]
+
+    candidates_by_id = {
+        c.id: c for c in db.scalars(select(Candidate).where(Candidate.id.in_(page_cids))).all()
+    }
+
     results: list[CandidateSearchResultOut] = []
-    for idx, (cid, rrf) in enumerate(page_slice, start=payload.offset + 1):
+    for idx, (cid, final_score, rrf, breakdown) in enumerate(page_slice, start=payload.offset + 1):
         cand = candidates_by_id[cid]
         doc = doc_by_cid[cid]
         lr = lex_rank_map.get(cid)
         sr = sem_rank_map.get(cid)
 
         cand_skills = skills_by_cid.get(cid, [])
+        prov_counts: Counter[str] = Counter(_classify_skill_provenance(s) for s in cand_skills)
+        cand_skill_names_lower = {s.normalized_name.lower() for s in cand_skills}
+
         matched_req = [
             MatchedSkillSummary.model_validate(s)
             for s in cand_skills
@@ -329,6 +501,25 @@ def search_candidates(
             for s in cand_skills
             if s.normalized_name.lower() in pref_set
         ]
+        missing_req = [r for r in parsed.required_skills if r.lower() not in cand_skill_names_lower]
+
+        related_hints: list[dict[str, str]] = []
+        for miss in missing_req:
+            rels = related_skill_map.get(miss.lower(), set())
+            for rel in sorted(rels):
+                if rel.lower() in cand_skill_names_lower:
+                    related_hints.append(
+                        {
+                            "required_skill": miss,
+                            "related_candidate_skill": rel,
+                            "provenance_status": "INFERRED",
+                            "note": (
+                                "Related skill advisory only; does not satisfy strict "
+                                "required skill."
+                            ),
+                        }
+                    )
+
         cand_entries = entries_by_cid.get(cid, [])[:5]
         rel_entries = [RelevantEntrySummary.model_validate(e) for e in cand_entries]
 
@@ -357,8 +548,20 @@ def search_candidates(
                     evidence_type="DIRECT",
                 )
             )
+        if not ev_refs:
+            for sk_item in cand_skills[:2]:
+                ev_refs.append(
+                    SearchEvidenceRef(
+                        target_type="skill",
+                        target_id=sk_item.id,
+                        evidence_block_id=sk_item.evidence_block_id,
+                        resume_id=doc.resume_id,
+                        source_snippet=sk_item.source_snippet,
+                        review_status=sk_item.review_status,
+                        evidence_type=sk_item.evidence_type,
+                    )
+                )
 
-        # Build strictly grounded explanation
         parts: list[str] = []
         if matched_req:
             names = ", ".join(
@@ -370,10 +573,18 @@ def search_candidates(
                 f"{m.normalized_name} ({m.evidence_type}, {m.review_status})" for m in matched_pref
             )
             parts.append(f"Matched preferred skills: {pnames}.")
+        if related_hints:
+            hints = ", ".join(
+                f"{h['related_candidate_skill']} (related to {h['required_skill']}, INFERRED)"
+                for h in related_hints
+            )
+            parts.append(f"Related skill hints: {hints}.")
+        if missing_req:
+            parts.append(f"Missing required skills: {', '.join(missing_req)}.")
         if lr:
-            parts.append(f"Lexical match rank #{lr[0]} (score {lr[1]}).")
+            parts.append(f"Lexical rank #{lr[0]} (score {lr[1]}).")
         if sr:
-            parts.append(f"Semantic similarity rank #{sr[0]} (score {sr[1]}).")
+            parts.append(f"Semantic rank #{sr[0]} (score {sr[1]}).")
         if not parts:
             parts.append("Matched structured profile filters.")
 
@@ -389,6 +600,11 @@ def search_candidates(
                 semantic_score=sr[1] if sr else None,
                 semantic_rank=sr[0] if sr else None,
                 rrf_score=rrf,
+                final_score=final_score,
+                score_breakdown=breakdown,
+                provenance_summary=dict(prov_counts),
+                related_skill_hints=related_hints,
+                missing_required_skills=missing_req,
                 matched_required_skills=matched_req,
                 matched_preferred_skills=matched_pref,
                 relevant_entries=rel_entries,

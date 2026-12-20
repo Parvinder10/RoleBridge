@@ -210,7 +210,8 @@ def test_hybrid_search_ranking_evidence_filters_and_determinism(
     ids1 = [r["candidate_id"] for r in body1["results"]]
     assert cid_a in ids1
     assert cid_b in ids1
-    assert ids1.index(cid_a) < ids1.index(cid_b) < ids1.index(cid_c)
+    assert ids1.index(cid_a) < ids1.index(cid_b)
+    assert cid_c not in ids1 or ids1.index(cid_b) < ids1.index(cid_c)
 
     top = next(r for r in body1["results"] if r["candidate_id"] == cid_a)
     assert top["rank"] >= 1
@@ -254,7 +255,7 @@ def test_hybrid_search_ranking_evidence_filters_and_determinism(
     assert sem_res.status_code == 200
     sem_ids = [r["candidate_id"] for r in sem_res.json()["results"]]
     assert cid_a in sem_ids
-    assert sem_ids.index(cid_a) < sem_ids.index(cid_c)
+    assert cid_c not in sem_ids or sem_ids.index(cid_a) < sem_ids.index(cid_c)
     assert sem_res.json()["results"][0]["lexical_score"] is None
 
     # 4. Structured filters: required_skills + education + certification exclude Bob
@@ -425,3 +426,285 @@ def test_search_input_validation_rejects_empty_and_oversized_queries(
         headers={"X-CSRF-Token": rec_csrf},
     )
     assert too_long.status_code == 400
+
+
+def test_reranked_mode_weights_breakdown_and_missing_skills(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    tag = uuid.uuid4().hex[:6]
+    _, cid_full, _ = _register_and_build_profile(
+        client,
+        f"full.{tag}@example.com",
+        "Maya Full",
+        [
+            "Skills",
+            "Python, FastAPI, PostgreSQL, Kubernetes",
+            "Work Experience",
+            "Senior Backend Engineer | CloudCo | 2021 - Present",
+        ],
+    )
+    _, cid_partial, _ = _register_and_build_profile(
+        client,
+        f"part.{tag}@example.com",
+        "Liam Partial",
+        [
+            "Skills",
+            "Python, FastAPI, PostgreSQL",
+            "Work Experience",
+            "Backend Developer | AppCo | 2022 - Present",
+        ],
+    )
+
+    rec_csrf = _login_user(client, db_session, f"rec.rr.{tag}@example.com", RoleName.RECRUITER)
+    res = client.post(
+        "/api/v1/search/candidates",
+        json={
+            "query_text": "Python FastAPI PostgreSQL Kubernetes",
+            "mode": "reranked",
+            "weights": {
+                "w_lexical": 0.7,
+                "w_semantic": 0.3,
+                "w_skill_exact": 0.5,
+                "w_skill_pref": 0.1,
+                "w_provenance": 0.2,
+                "w_experience": 0.1,
+                "w_qualification": 0.1,
+            },
+        },
+        headers={"X-CSRF-Token": rec_csrf},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["mode"] == "reranked"
+    results = body["results"]
+    ids = [r["candidate_id"] for r in results]
+    assert cid_full in ids
+    assert cid_partial in ids
+    assert ids.index(cid_full) < ids.index(cid_partial)
+    full_row = next(r for r in results if r["candidate_id"] == cid_full)
+    partial_row = next(r for r in results if r["candidate_id"] == cid_partial)
+    assert "exact_skill_component" in full_row["score_breakdown"]
+    assert "provenance_component" in full_row["score_breakdown"]
+    assert full_row["final_score"] >= partial_row["final_score"]
+    assert full_row["provenance_summary"]
+    assert "Kubernetes" in partial_row["missing_required_skills"]
+
+
+def test_lexical_word_boundary_prevents_go_django_false_positive(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    tag = uuid.uuid4().hex[:6]
+    _, cid_go, _ = _register_and_build_profile(
+        client,
+        f"go.{tag}@example.com",
+        "Hannah Go",
+        [
+            "Skills",
+            "Go, PostgreSQL, Docker",
+            "Work Experience",
+            "Systems Backend Engineer | NetCo | 2021 - Present",
+        ],
+    )
+    _, cid_django, _ = _register_and_build_profile(
+        client,
+        f"django.{tag}@example.com",
+        "Tariq Django",
+        [
+            "Skills",
+            "Django, Python, PostgreSQL",
+            "Work Experience",
+            "Backend Developer | WebCo | 2021 - Present",
+        ],
+    )
+
+    rec_csrf = _login_user(client, db_session, f"rec.wb.{tag}@example.com", RoleName.RECRUITER)
+    res = client.post(
+        "/api/v1/search/candidates",
+        json={"query_text": "Go developer with PostgreSQL", "mode": "lexical"},
+        headers={"X-CSRF-Token": rec_csrf},
+    )
+    assert res.status_code == 200
+    results = res.json()["results"]
+    ids = [r["candidate_id"] for r in results]
+    assert cid_go in ids
+    go_row = next(r for r in results if r["candidate_id"] == cid_go)
+    django_row = next((r for r in results if r["candidate_id"] == cid_django), None)
+    if django_row is not None:
+        assert ids.index(cid_go) < ids.index(cid_django)
+        assert go_row["lexical_score"] > django_row["lexical_score"]
+
+
+def test_provenance_weighting_ranks_verified_above_inferred(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    from app.models.profiles import CandidateProfileEntry, CandidateSkill
+
+    tag = uuid.uuid4().hex[:6]
+    _, cid_verified, _ = _register_and_build_profile(
+        client,
+        f"ver.{tag}@example.com",
+        "Priya Verified",
+        ["Skills", "Python, FastAPI, PostgreSQL"],
+    )
+    _, cid_inferred, _ = _register_and_build_profile(
+        client,
+        f"inf.{tag}@example.com",
+        "Alex Inferred",
+        ["Skills", "Python, FastAPI, PostgreSQL"],
+    )
+
+    for sk in db_session.scalars(
+        select(CandidateSkill).where(CandidateSkill.candidate_id == uuid.UUID(cid_verified))
+    ).all():
+        sk.review_status = "CONFIRMED"
+    for ent in db_session.scalars(
+        select(CandidateProfileEntry).where(
+            CandidateProfileEntry.candidate_id == uuid.UUID(cid_verified)
+        )
+    ).all():
+        ent.review_status = "CONFIRMED"
+
+    for sk in db_session.scalars(
+        select(CandidateSkill).where(CandidateSkill.candidate_id == uuid.UUID(cid_inferred))
+    ).all():
+        sk.evidence_type = "INFERRED"
+        sk.review_status = "EXTRACTED"
+    for ent in db_session.scalars(
+        select(CandidateProfileEntry).where(
+            CandidateProfileEntry.candidate_id == uuid.UUID(cid_inferred)
+        )
+    ).all():
+        ent.review_status = "EXTRACTED"
+
+    db_session.commit()
+    sync_candidate_search_document(db_session, candidate_id=uuid.UUID(cid_verified))
+    sync_candidate_search_document(db_session, candidate_id=uuid.UUID(cid_inferred))
+    db_session.commit()
+
+    rec_csrf = _login_user(client, db_session, f"rec.prov.{tag}@example.com", RoleName.RECRUITER)
+    res = client.post(
+        "/api/v1/search/candidates",
+        json={"query_text": "Python FastAPI PostgreSQL", "mode": "reranked"},
+        headers={"X-CSRF-Token": rec_csrf},
+    )
+    assert res.status_code == 200
+    by_cid = {r["candidate_id"]: r for r in res.json()["results"]}
+    assert by_cid[cid_verified]["rank"] < by_cid[cid_inferred]["rank"]
+    assert (
+        by_cid[cid_verified]["score_breakdown"]["provenance_component"]
+        > by_cid[cid_inferred]["score_breakdown"]["provenance_component"]
+    )
+
+
+def test_counterfactual_invariance_and_no_match_safety(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    tag = uuid.uuid4().hex[:6]
+    lines = [
+        "Skills",
+        "Python, FastAPI, PostgreSQL, Docker",
+        "Work Experience",
+        "Backend Developer | NorthStar Co | 2021 - 2024",
+    ]
+    _, cid_a, _ = _register_and_build_profile(
+        client, f"cfa.{tag}@example.com", "Jordan Taylor", lines
+    )
+    _, cid_b, _ = _register_and_build_profile(
+        client, f"cfb.{tag}@example.com", "Fatima Al-Mansoor", lines
+    )
+
+    rec_csrf = _login_user(client, db_session, f"rec.cf.{tag}@example.com", RoleName.RECRUITER)
+    for mode in ("hybrid", "reranked"):
+        res = client.post(
+            "/api/v1/search/candidates",
+            json={"query_text": "Python FastAPI PostgreSQL", "mode": mode},
+            headers={"X-CSRF-Token": rec_csrf},
+        )
+        assert res.status_code == 200
+        by_cid = {r["candidate_id"]: r for r in res.json()["results"]}
+        assert by_cid[cid_a]["lexical_score"] == by_cid[cid_b]["lexical_score"]
+        assert by_cid[cid_a]["semantic_score"] == by_cid[cid_b]["semantic_score"]
+        assert by_cid[cid_a]["rrf_score"] == by_cid[cid_b]["rrf_score"]
+        assert by_cid[cid_a]["final_score"] == by_cid[cid_b]["final_score"]
+        assert by_cid[cid_a]["score_breakdown"] == by_cid[cid_b]["score_breakdown"]
+
+    no_match = client.post(
+        "/api/v1/search/candidates",
+        json={"query_text": "COBOL mainframe z/OS assembler", "mode": "lexical"},
+        headers={"X-CSRF-Token": rec_csrf},
+    )
+    assert no_match.status_code == 200
+    assert no_match.json()["results"] == []
+
+
+def test_generic_token_no_match_across_all_modes_and_no_fabricated_skills(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    tag = uuid.uuid4().hex[:6]
+    _, cid_sys, _ = _register_and_build_profile(
+        client,
+        f"sys.{tag}@example.com",
+        "Jordan Systems",
+        [
+            "Skills",
+            "Python, FastAPI, PostgreSQL",
+            "Work Experience",
+            "Systems Backend Engineer | CloudScale Systems | 2021 - Present",
+        ],
+    )
+
+    rec_csrf = _login_user(client, db_session, f"rec.nm.{tag}@example.com", RoleName.RECRUITER)
+    for mode in ("lexical", "semantic", "hybrid", "reranked"):
+        res = client.post(
+            "/api/v1/search/candidates",
+            json={"query_text": "COBOL mainframe z/OS systems programmer", "mode": mode},
+            headers={"X-CSRF-Token": rec_csrf},
+        )
+        assert res.status_code == 200
+        returned_ids = [r["candidate_id"] for r in res.json()["results"]]
+        assert cid_sys not in returned_ids
+
+    # Semantic-only retrieval must never manufacture matched skills
+    sem_res = client.post(
+        "/api/v1/search/candidates",
+        json={"query_text": "Python FastAPI Kubernetes", "mode": "semantic"},
+        headers={"X-CSRF-Token": rec_csrf},
+    )
+    assert sem_res.status_code == 200
+    for row in sem_res.json()["results"]:
+        if row["candidate_id"] == cid_sys:
+            matched_req_names = [s["normalized_name"] for s in row["matched_required_skills"]]
+            assert "Kubernetes" not in matched_req_names
+            assert "Kubernetes" in row["missing_required_skills"]
+
+
+def test_sparse_profile_retrieval_without_fabricated_qualifications(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    tag = uuid.uuid4().hex[:6]
+    _, cid_sparse, _ = _register_and_build_profile(
+        client,
+        f"sparse.{tag}@example.com",
+        "Samir Sparse",
+        ["Skills", "Python, PostgreSQL, Docker"],
+    )
+
+    rec_csrf = _login_user(client, db_session, f"rec.sp.{tag}@example.com", RoleName.RECRUITER)
+    res = client.post(
+        "/api/v1/search/candidates",
+        json={"query_text": "Python and PostgreSQL developer", "mode": "reranked"},
+        headers={"X-CSRF-Token": rec_csrf},
+    )
+    assert res.status_code == 200
+    by_cid = {r["candidate_id"]: r for r in res.json()["results"]}
+    assert cid_sparse in by_cid
+    sparse_row = by_cid[cid_sparse]
+    assert sparse_row["relevant_entries"] == []
+    assert len(sparse_row["evidence_references"]) >= 1
+    assert sparse_row["score_breakdown"]["qualification_component"] == 0.0

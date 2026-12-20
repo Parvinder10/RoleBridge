@@ -118,23 +118,68 @@
         "Projects",
         "API Gateway | Built FastAPI service backed by PostgreSQL"
       ]
+    },
+    {
+      "key": "cand_go_django_edge",
+      "full_name": "Tariq Hassan",
+      "lines": [
+        "Skills",
+        "Django, Python, PostgreSQL",
+        "Work Experience",
+        "Backend Developer | WebStack Co | 2021 - Present"
+      ]
+    },
+    {
+      "key": "cand_go_real",
+      "full_name": "Hannah Kim",
+      "lines": [
+        "Skills",
+        "Go, PostgreSQL, Docker",
+        "Work Experience",
+        "Systems Backend Engineer | CloudNet | 2020 - Present"
+      ]
+    },
+    {
+      "key": "cand_inferred_python",
+      "full_name": "Alex Rivera",
+      "provenance_override": "INFERRED",
+      "lines": [
+        "Skills",
+        "Python, FastAPI, PostgreSQL",
+        "Work Experience",
+        "Software Engineer | Apex Apps | 2022 - Present"
+      ]
+    },
+    {
+      "key": "cand_verified_python",
+      "full_name": "Priya Nair",
+      "provenance_override": "CONFIRMED",
+      "lines": [
+        "Skills",
+        "Python, FastAPI, PostgreSQL",
+        "Work Experience",
+        "Software Engineer | Apex Apps | 2022 - Present"
+      ]
     }
   ],
   "queries": [
     {
       "id": "q_backend_hybrid",
+      "slice": "exact",
       "query_text": "Python backend developer with PostgreSQL and FastAPI experience, preferably with Kubernetes and AWS",
       "relevance": {
         "cand_backend_senior": 2,
         "cand_backend_mid": 2,
         "cand_fullstack": 1,
         "cand_counterfactual_a": 1,
-        "cand_counterfactual_b": 1
+        "cand_counterfactual_b": 1,
+        "cand_verified_python": 1
       },
       "paraphrase": "Looking for backend engineer skilled in Python, postgres, FastAPI, ideally k8s and AWS"
     },
     {
       "id": "q_frontend",
+      "slice": "exact",
       "query_text": "TypeScript and React frontend engineer with Next.js",
       "relevance": {
         "cand_frontend_lead": 2,
@@ -143,7 +188,39 @@
       "paraphrase": "Frontend developer experienced in React, TypeScript, Next.js"
     },
     {
+      "id": "q_alias_k8s_pg",
+      "slice": "alias",
+      "query_text": "Backend engineer with postgres and k8s",
+      "relevance": {
+        "cand_backend_senior": 2,
+        "cand_devops": 1
+      },
+      "paraphrase": "Backend developer skilled in PostgreSQL and Kubernetes"
+    },
+    {
+      "id": "q_k8s_platform",
+      "slice": "alias",
+      "query_text": "Platform engineer with Kubernetes and Docker",
+      "relevance": {
+        "cand_devops": 2,
+        "cand_backend_senior": 1
+      },
+      "paraphrase": "Infrastructure engineer experienced in k8s and Docker containers"
+    },
+    {
+      "id": "q_semantic_api_containers",
+      "slice": "semantic",
+      "query_text": "Asynchronous distributed queue and containerized web APIs",
+      "relevance": {
+        "cand_backend_senior": 2,
+        "cand_backend_mid": 1,
+        "cand_devops": 1
+      },
+      "paraphrase": "Distributed job queue and REST API containers"
+    },
+    {
       "id": "q_data_sql",
+      "slice": "partial",
       "query_text": "Data engineer with Python, SQL, and PostgreSQL",
       "relevance": {
         "cand_data_eng": 2,
@@ -153,16 +230,17 @@
       "paraphrase": "Python and SQL engineer working with PostgreSQL pipelines"
     },
     {
-      "id": "q_k8s_platform",
-      "query_text": "Platform engineer with Kubernetes and Docker",
+      "id": "q_ambiguous_go",
+      "slice": "ambiguous",
+      "query_text": "Go developer with PostgreSQL",
       "relevance": {
-        "cand_devops": 2,
-        "cand_backend_senior": 1
+        "cand_go_real": 2
       },
-      "paraphrase": "Infrastructure engineer experienced in k8s and Docker containers"
+      "paraphrase": "Golang engineer experienced with PostgreSQL"
     },
     {
       "id": "q_incomplete_fairness",
+      "slice": "sparse",
       "query_text": "Python and PostgreSQL developer",
       "relevance": {
         "cand_backend_senior": 2,
@@ -171,9 +249,17 @@
         "cand_data_eng": 1,
         "cand_fullstack": 1,
         "cand_counterfactual_a": 1,
-        "cand_counterfactual_b": 1
+        "cand_counterfactual_b": 1,
+        "cand_verified_python": 1
       },
       "paraphrase": "Developer with Python and postgres skills"
+    },
+    {
+      "id": "q_no_match_cobol",
+      "slice": "no_match",
+      "query_text": "COBOL mainframe z/OS systems programmer",
+      "relevance": {},
+      "paraphrase": "Mainframe COBOL z/OS developer"
     }
   ]
 }

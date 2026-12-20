@@ -67,6 +67,9 @@ export function NavBar({ user }: { user: User | null }) {
                 <Link href="/workflows" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
                   Workflows & MCP
                 </Link>
+                <Link href="/evaluations" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
+                  AI Eval & MLOps
+                </Link>
                 <Link href="/voice" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
                   Voice
                 </Link>

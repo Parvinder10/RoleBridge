@@ -28,7 +28,6 @@ from app.modules.workflows.governance import (
     map_credential_provenance,
     map_skill_or_entry_provenance,
     sanitize_untrusted_text,
-    validate_reasoner_output,
 )
 from app.schemas.assessments import AssessmentEvaluateRequest
 from app.schemas.search import CandidateSearchRequest
@@ -466,27 +465,16 @@ def _run_step(
                 }
             )
 
-        warnings: list[str] = []
-        try:
-            raw_reasoner = reasoner.summarize_comparison(
-                job_title=jv.title, candidates_payload=payload_for_reasoner
-            )
-            validated, w_list = validate_reasoner_output(
-                raw_reasoner, allowed_evidence_ids_by_candidate=allowed_ev
-            )
-            warnings.extend(w_list)
-        except Exception as exc:
-            fallback = DeterministicWorkflowReasoner()
-            raw_reasoner = fallback.summarize_comparison(
-                job_title=jv.title, candidates_payload=payload_for_reasoner
-            )
-            validated, w_list = validate_reasoner_output(
-                raw_reasoner, allowed_evidence_ids_by_candidate=allowed_ev
-            )
-            warnings.append(
-                f"Primary reasoner failed ({type(exc).__name__}); used deterministic fallback."
-            )
-            warnings.extend(w_list)
+        from app.modules.mlops.providers import ModelRouter
+
+        router = ModelRouter(primary_reasoner=reasoner)
+        validated, warnings, _telemetry = router.invoke_comparison(
+            db,
+            workflow_id=wf.id,
+            job_title=jv.title,
+            candidates_payload=payload_for_reasoner,
+            allowed_evidence_ids_by_candidate=allowed_ev,
+        )
 
         step.output_json = {
             "comparison": validated.model_dump(),

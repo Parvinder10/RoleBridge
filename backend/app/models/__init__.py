@@ -26,6 +26,12 @@ from app.models.integrations import (
     WebhookDelivery,
 )
 from app.models.jobs import Job, JobRequirement, JobVersion, SkillTaxonomy
+from app.models.mlops import (
+    AiEvaluationDataset,
+    AiEvaluationRun,
+    AiHumanFeedback,
+    ModelInvocationLog,
+)
 from app.models.profiles import (
     CandidateProfileEntry,
     CandidateSkill,
@@ -50,6 +56,9 @@ from app.models.workflows import (
 )
 
 __all__ = [
+    "AiEvaluationDataset",
+    "AiEvaluationRun",
+    "AiHumanFeedback",
     "AssessmentCriterionResult",
     "AssessmentReview",
     "AuditEvent",
@@ -72,6 +81,7 @@ __all__ = [
     "JobRequirement",
     "JobVersion",
     "McpToolInvocation",
+    "ModelInvocationLog",
     "ProfileExtraction",
     "ProfileFieldCorrection",
     "Resume",

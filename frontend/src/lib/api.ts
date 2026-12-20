@@ -1368,3 +1368,182 @@ export async function deleteIntegrationConnection(providerKey: string): Promise<
 export async function listWebhookDeliveries(limit = 50): Promise<WebhookDeliveryItem[]> {
   return apiFetch<WebhookDeliveryItem[]>(`/integrations/webhooks/deliveries?limit=${limit}`);
 }
+
+export type EvalType = "retrieval" | "rag" | "agent";
+export type FeedbackVerdict =
+  | "HELPFUL"
+  | "INACCURATE"
+  | "UNSUPPORTED_CLAIM"
+  | "MISSING_EVIDENCE"
+  | "RANKING_MISMATCH"
+  | "NEEDS_CORRECTION";
+
+export interface AiEvaluationDatasetItem {
+  id: string;
+  tenant_key: string;
+  dataset_key: string;
+  version: string;
+  eval_type: EvalType;
+  source_kind: "synthetic" | "real";
+  title: string;
+  description: string | null;
+  content_hash: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface AiEvaluationRunItem {
+  id: string;
+  tenant_key: string;
+  dataset_id: string | null;
+  eval_type: EvalType;
+  dataset_key: string;
+  dataset_version: string;
+  source_kind: "synthetic" | "real";
+  model_provider: string;
+  model_name: string;
+  model_version: string;
+  status: string;
+  regression_detected: boolean;
+  baseline_run_id: string | null;
+  metrics_json: Record<string, unknown>;
+  regression_deltas_json: Record<string, number>;
+  case_results_json: Array<Record<string, unknown>>;
+  duration_ms: number;
+  created_at: string;
+}
+
+export interface ModelInvocationLogItem {
+  id: string;
+  tenant_key: string;
+  operation_type: string;
+  provider_key: string;
+  model_name: string;
+  model_version: string;
+  status: string;
+  fallback_used: boolean;
+  structured_output_valid: boolean;
+  latency_ms: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  estimated_cost_usd: number | null;
+  error_code: string | null;
+  error_message: string | null;
+  workflow_id: string | null;
+  metadata_json: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ProviderHealthItem {
+  provider_key: string;
+  model_name: string;
+  model_version: string;
+  configured: boolean;
+  pricing_configured: boolean;
+  timeout_seconds: number;
+  max_retries: number;
+  fallback_provider: string;
+  recent_invocations: number;
+  recent_fallback_rate: number;
+  recent_avg_latency_ms: number;
+}
+
+export interface AiHumanFeedbackItem {
+  id: string;
+  tenant_key: string;
+  target_type: string;
+  target_id: string;
+  evaluation_run_id: string | null;
+  verdict: string;
+  correction_note: string;
+  expected_evidence_ids_json: string[];
+  review_status: string;
+  submitted_role: string;
+  reviewed_at: string | null;
+  created_at: string;
+}
+
+export interface MLOpsOverviewResponse {
+  tenant_key: string;
+  latest_runs: Record<string, AiEvaluationRunItem>;
+  providers: ProviderHealthItem[];
+  telemetry_summary: {
+    total_invocations: number;
+    avg_latency_ms: number;
+    fallback_rate: number;
+    structured_output_valid_rate: number;
+    total_prompt_tokens: number;
+    total_completion_tokens: number;
+    total_estimated_cost_usd: number | null;
+  };
+  pending_feedback_count: number;
+  auto_training_enabled: boolean;
+  governance_note: string;
+}
+
+export async function getMLOpsOverview(): Promise<MLOpsOverviewResponse> {
+  return apiFetch<MLOpsOverviewResponse>("/mlops/overview");
+}
+
+export async function listEvalDatasets(): Promise<AiEvaluationDatasetItem[]> {
+  return apiFetch<AiEvaluationDatasetItem[]>("/mlops/datasets");
+}
+
+export async function listEvalRuns(evalType?: EvalType): Promise<AiEvaluationRunItem[]> {
+  const q = evalType ? `?eval_type=${encodeURIComponent(evalType)}` : "";
+  return apiFetch<AiEvaluationRunItem[]>(`/mlops/runs${q}`);
+}
+
+export async function executeEvalRun(payload: {
+  eval_type: EvalType;
+  dataset_key?: string;
+  dataset_version?: string;
+  provider_key?: string;
+}): Promise<AiEvaluationRunItem> {
+  return apiFetch<AiEvaluationRunItem>("/mlops/runs/execute", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listModelInvocations(limit = 50): Promise<ModelInvocationLogItem[]> {
+  return apiFetch<ModelInvocationLogItem[]>(`/mlops/invocations?limit=${limit}`);
+}
+
+export async function probeModelProvider(payload: {
+  provider_key: string;
+  simulate_failure: boolean;
+}): Promise<Record<string, unknown>> {
+  return apiFetch<Record<string, unknown>>("/mlops/providers/probe", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listAiFeedback(): Promise<AiHumanFeedbackItem[]> {
+  return apiFetch<AiHumanFeedbackItem[]>("/mlops/feedback");
+}
+
+export async function submitAiFeedback(payload: {
+  target_type: "evaluation_run" | "workflow_summary" | "search_result" | "rag_output";
+  target_id: string;
+  evaluation_run_id?: string | null;
+  verdict: FeedbackVerdict;
+  correction_note: string;
+  expected_evidence_ids: string[];
+}): Promise<AiHumanFeedbackItem> {
+  return apiFetch<AiHumanFeedbackItem>("/mlops/feedback", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function reviewAiFeedback(
+  feedbackId: string,
+  decision: "ACKNOWLEDGED" | "APPLIED_TO_BENCHMARK" | "DISMISSED"
+): Promise<AiHumanFeedbackItem> {
+  return apiFetch<AiHumanFeedbackItem>(`/mlops/feedback/${feedbackId}/review`, {
+    method: "POST",
+    body: JSON.stringify({ decision }),
+  });
+}

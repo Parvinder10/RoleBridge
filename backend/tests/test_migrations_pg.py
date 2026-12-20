@@ -71,6 +71,10 @@ def test_alembic_clean_upgrade_and_constraints_sqlite(tmp_path: Path) -> None:
         "data_lineage_events",
         "integration_connections",
         "webhook_deliveries",
+        "ai_evaluation_datasets",
+        "ai_evaluation_runs",
+        "model_invocation_logs",
+        "ai_human_feedback",
     }.issubset(tables)
 
     SessionLocal = sessionmaker(bind=eng)

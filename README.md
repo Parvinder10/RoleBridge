@@ -43,6 +43,7 @@ The following capabilities are implemented and verified in the repository:
 - **Credential Verification & Consent Lifecycle:** Connects extracted resume evidence to structured `candidate_credentials` (`/credentials`) with candidate verification consent tracking, optimistic review locking, and append-only `credential_verification_events` history (`pending`, `evidence_received`, `under_review`, `verified`, `rejected`, `expired`, `unable_to_verify`).
 - **Persistent Agentic Talent Workflows & MCP Server:** Executes resumable, auditable multi-step recruitment pipelines (`/workflows`) pausing for human approval decisions before shortlisting/outreach, alongside a role-gated MCP server (`/api/v1/mcp/*`) logging `mcp_tool_invocations`.
 - **Versioned Data Contracts, Lineage Observability & Signed Integrations:** Manages schema-versioned contracts (`candidate`, `job`, `application`, `skill`, `credential`, `evidence`) with `BACKWARD`/`STRICT` compatibility checks, per-import `schema_overrides`, end-to-end `data_lineage_events`, reusable retry/pagination adapters (`ResilientHttpAdapter`) using environment-variable secret references only, and HMAC-SHA256 signed inbound webhooks with 300-second replay protection and delivery idempotency (`/data-workspace` Contracts, Lineage & Integrations tabs).
+- **AI Evaluation & MLOps Observability:** Provides reproducible benchmarks for retrieval (`Precision@K`, `Recall@K`, `MRR`, `nDCG@5/10`, mode comparisons), RAG evidence grounding (faithfulness, citation correctness, unsupported claims, prompt-injection/attribute guardrails), and agentic workflows/MCP (checkpoint correctness, approval enforcement, fallback recovery) over versioned datasets explicitly labeled `synthetic` vs `real`, alongside PII-free model invocation telemetry, timeout/retry fallback routing (`ModelRouter`), and human-curated feedback that never auto-trains models (`/evaluations`).
 - **Automated Backend, Frontend & Playwright Testing:** Automated unit, integration, contract, lint, typecheck, production build, and browser end-to-end tests.
 
 ---
@@ -164,7 +165,7 @@ npm run build
 npm run test:e2e
 ```
 
-- **CI Verification Note:** Verified GitHub Actions run [`50681450255`](https://github.com/Parvinder10/RoleBridge/actions/runs/50681450255) (commit `2468b98`) passed all three jobs (`backend` PG16 + `pgvector`, `frontend`, `e2e`) prior to the Data Contracts, Lineage & Integrations additions; local verification of the new additions ran against SQLite/`TestClient` while PG16 + Docker Compose CI verification runs upon push.
+- **CI Verification Note:** Verified GitHub Actions run [`50683075211`](https://github.com/Parvinder10/RoleBridge/actions/runs/50683075211) (commit `d4e8768`) passed all three jobs (`backend` PG16 + `pgvector`, `frontend`, `e2e`) prior to the AI Evaluation + MLOps additions; local verification of the new additions ran against SQLite/`TestClient` while PG16 + Docker Compose CI verification runs upon push.
 
 > **Note:** CI verification confirms automated test execution in GitHub Actions only; it does **not** mean production deployment.
 
@@ -180,7 +181,7 @@ The following capabilities are **not yet implemented** or operate with documente
 - Work authorization attestation collection (if a job includes a `work_auth` requirement, it currently evaluates to `INSUFFICIENT_EVIDENCE` until explicit attestation collection is added).
 - Production malware scanning (relies on container/file-signature/macro/XXE structural checks rather than ClamAV daemon integration).
 - Cloud object storage (uses `LocalPrivateStorage` behind `StorageBackend`).
-- Live third-party ATS credentials (external integration connectors reference runtime environment variables and degrade safely to `UNCONFIGURED`/`MISSING_CREDENTIALS` when unset; automated tests exercise retry, rate-limit, and pagination logic with `httpx.MockTransport`).
+- Live third-party ATS credentials and external LLM inference endpoints (external connectors and optional `http_json_compat` LLM endpoints operate only when explicit runtime URLs/API-key env vars and optional token pricing are configured, falling back safely to deterministic local components without fabricating live calls or prices; automated tests exercise HTTP retries and timeouts with `httpx.MockTransport`).
 - Single-process in-memory rate limiter (`SlidingWindowRateLimiter`); multi-replica deployments require edge/reverse-proxy or shared rate-limit state.
 - Production deployment.
 

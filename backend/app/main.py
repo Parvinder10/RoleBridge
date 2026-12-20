@@ -20,6 +20,7 @@ from app.modules.ingestion.router import router as ingestion_router
 from app.modules.integrations.router import router as integrations_router
 from app.modules.jobs.router import router as jobs_router
 from app.modules.mcp_server.router import router as mcp_router
+from app.modules.mlops.router import router as mlops_router
 from app.modules.privacy.router import router as privacy_router
 from app.modules.profiles.router import router as profiles_router
 from app.modules.resumes.router import router as resumes_router
@@ -101,6 +102,7 @@ def create_app() -> FastAPI:
     app.include_router(talent_graph_router, prefix=settings.api_prefix)
     app.include_router(workflows_router, prefix=settings.api_prefix)
     app.include_router(mcp_router, prefix=settings.api_prefix)
+    app.include_router(mlops_router, prefix=settings.api_prefix)
 
     return app
 

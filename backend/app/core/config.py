@@ -62,6 +62,17 @@ class Settings(BaseSettings):
     embedding_model_version: str = "1.0.0"
     embedding_dimension: int = 384
 
+    # Model management & MLOps LLM provider configuration
+    llm_provider: str = "deterministic_local"
+    llm_model_name: str = "deterministic_evidence_synthesizer"
+    llm_model_version: str = "1.0.0"
+    llm_endpoint_url: str = ""
+    llm_api_key_env: str = ""
+    llm_timeout_seconds: float = Field(default=10.0, ge=0.5, le=120.0)
+    llm_max_retries: int = Field(default=2, ge=0, le=5)
+    llm_input_cost_per_1k_usd: float | None = Field(default=None, ge=0.0)
+    llm_output_cost_per_1k_usd: float | None = Field(default=None, ge=0.0)
+
     # Database pool & timeout settings
     db_pool_size: int = Field(default=5, ge=1, le=100)
     db_max_overflow: int = Field(default=10, ge=0, le=100)

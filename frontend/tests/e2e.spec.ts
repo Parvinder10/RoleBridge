@@ -367,4 +367,32 @@ test.describe("RoleBridge E2E", () => {
     await expect(page.getByText(/Saved integration connection 'greenhouse_ats'/i)).toBeVisible();
     await expect(page.getByText(/Greenhouse ATS Webhook \(greenhouse_ats/i)).toBeVisible();
   });
+
+  test("recruiter runs AI evaluation benchmark, probes fallback isolation, and submits feedback", async ({
+    page,
+  }) => {
+    await page.goto("/login");
+    await page.getByLabel("Email").fill(RECRUITER_EMAIL);
+    await page.getByLabel("Password").fill(RECRUITER_PASSWORD);
+    await page.getByRole("button", { name: /Sign in/i }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    await page.getByRole("link", { name: "AI Eval & MLOps", exact: true }).click();
+    await expect(page).toHaveURL(/\/evaluations$/);
+    await expect(page.getByText("AI Evaluation & MLOps Observability")).toBeVisible();
+    await expect(page.getByText(/search_benchmark_v1/i)).toBeVisible();
+
+    await page.getByRole("button", { name: "Run Reproducible Evaluation" }).click();
+    await expect(page.getByText(/Completed retrieval evaluation \(SYNTHETIC/i)).toBeVisible();
+    await expect(page.getByText(/Retrieval Ranking Mode Comparison/i)).toBeVisible();
+
+    await page.getByRole("button", { name: "Test Timeout Fallback Isolation" }).click();
+    await expect(page.getByText(/fallback_used=true/i)).toBeVisible();
+
+    await page
+      .getByPlaceholder(/Describe discrepancy, missing evidence/i)
+      .fill("Check alias coverage for k8s skill matching.");
+    await page.getByRole("button", { name: "Submit Feedback" }).click();
+    await expect(page.getByText(/Submitted human feedback \(PENDING_REVIEW\)/i)).toBeVisible();
+  });
 });

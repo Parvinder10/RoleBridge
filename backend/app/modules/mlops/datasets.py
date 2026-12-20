@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.mlops import AiEvaluationDataset
@@ -240,10 +241,18 @@ def ensure_default_eval_datasets(
                 content_hash=_compute_hash(cases_json),
                 is_active=True,
             )
-            db.add(row)
-            added = True
+            try:
+                with db.begin_nested():
+                    db.add(row)
+                    db.flush()
+                added = True
+            except IntegrityError:
+                pass
     if added:
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
     return list(
         db.scalars(
             select(AiEvaluationDataset)

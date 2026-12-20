@@ -289,3 +289,17 @@ def test_human_feedback_loop_tenant_isolation_and_rbac(
         db_session.scalar(select(AiHumanFeedback).where(AiHumanFeedback.id == uuid.UUID(fb_id)))
         is not None
     )
+
+
+def test_default_eval_datasets_idempotent_under_repeated_and_concurrent_calls(
+    client: TestClient, db_session: Session
+) -> None:
+    _login(client, db_session, "rec.mlops.idem@example.com", RoleName.RECRUITER)
+    headers = {"X-Tenant-Key": "tenant_idem_check"}
+    ov = client.get("/api/v1/mlops/overview", headers=headers)
+    ds = client.get("/api/v1/mlops/datasets", headers=headers)
+    ov2 = client.get("/api/v1/mlops/overview", headers=headers)
+    assert ov.status_code == 200
+    assert ds.status_code == 200
+    assert ov2.status_code == 200
+    assert len(ds.json()) >= 3

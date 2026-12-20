@@ -688,4 +688,17 @@ def test_postgresql_background_queue_and_talent_graph_sync() -> None:
         res = sync_full_talent_graph(s, limit_records=100)
         assert res.nodes_upserted >= 0
 
+    from app.modules.mlops.datasets import ensure_default_eval_datasets
+
+    pg_tenant = f"pg_race_{uuid.uuid4().hex[:8]}"
+
+    def _seed_defaults(_: int) -> int:
+        with SessionLocal() as s:
+            rows = ensure_default_eval_datasets(s, tenant_key=pg_tenant)
+            return len(rows)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        counts = list(pool.map(_seed_defaults, [1, 2, 3]))
+    assert counts == [3, 3, 3]
+
     eng.dispose()

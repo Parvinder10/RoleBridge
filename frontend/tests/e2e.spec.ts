@@ -273,4 +273,29 @@ test.describe("RoleBridge E2E", () => {
     await page.getByRole("button", { name: /Synchronize Talent Graph/i }).click();
     await expect(page.getByText(/Synced Talent Graph/i)).toBeVisible();
   });
+
+  test("candidate credential submission with consent and recruiter verification workflow", async ({
+    page,
+  }) => {
+    const email = `e2e.cred.${Date.now()}@example.com`;
+    await page.goto("/register");
+    await page.getByLabel(/Full Name/i).fill("E2E Credential Candidate");
+    await page.getByLabel(/Email/i).fill(email);
+    await page.getByLabel(/Password/i).fill("StrongPassword123!");
+    await page.getByRole("button", { name: /Create Account/i }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    await page.getByRole("link", { name: "Credentials", exact: true }).click();
+    await expect(page).toHaveURL(/\/credentials$/);
+
+    await page.getByLabel(/Qualification \/ Title/i).fill("AWS Certified Solutions Architect");
+    await page.getByLabel(/Issuer \/ Institution/i).fill("Amazon Web Services");
+    await page.getByLabel(/Credential Identifier/i).fill("AWS-SA-4421");
+    await page.getByLabel(/Supporting Evidence/i).fill("Verified score report and badge.");
+    await page.getByLabel(/I consent to verification/i).check();
+    await page.getByRole("button", { name: /Submit Credential/i }).click();
+
+    await expect(page.getByText("AWS Certified Solutions Architect")).toBeVisible();
+    await expect(page.getByText("Consent Recorded")).toBeVisible();
+  });
 });

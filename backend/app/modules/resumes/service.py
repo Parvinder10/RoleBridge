@@ -380,7 +380,14 @@ def delete_candidate_resume(
     db.execute(delete(ResumeEvidenceBlock).where(ResumeEvidenceBlock.resume_id == resume.id))
     db.execute(delete(ResumeExtraction).where(ResumeExtraction.resume_id == resume.id))
 
+    from app.modules.credentials.service import redact_credentials_for_resume
+    from app.modules.talent_graph.service import sync_candidate_profile_to_graph
+
     redacted_count = redact_assessment_evidence_for_resume(db, resume_id=resume.id)
+    redacted_creds = redact_credentials_for_resume(
+        db, resume_id=resume.id, actor_id=user_id, actor_role=actor_role
+    )
+    sync_candidate_profile_to_graph(db, candidate_id=candidate.id)
 
     record_audit_event(
         db,
@@ -392,6 +399,7 @@ def delete_candidate_resume(
         metadata={
             "candidate_id": str(candidate.id),
             "redacted_assessment_criteria": redacted_count,
+            "redacted_credentials": redacted_creds,
         },
     )
     db.commit()

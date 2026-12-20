@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.storage import StorageBackend, StorageError
 from app.models.assessments import AssessmentCriterionResult, CandidateAssessment
+from app.models.credentials import CandidateCredential
 from app.models.data_workspace import TalentRecord
 from app.models.extraction import (
     ResumeEvidenceBlock,
@@ -49,6 +50,11 @@ def export_candidate_data(
         select(CandidateAssessment)
         .where(CandidateAssessment.candidate_id == candidate.id)
         .order_by(CandidateAssessment.created_at.desc())
+    ).all()
+    credentials = db.scalars(
+        select(CandidateCredential)
+        .where(CandidateCredential.candidate_id == candidate.id)
+        .order_by(CandidateCredential.created_at.desc())
     ).all()
 
     assessment_items = []
@@ -110,9 +116,10 @@ def export_candidate_data(
         "skills": [
             {
                 "id": str(s.id),
-                "canonical_name": s.canonical_name,
-                "raw_text": s.raw_text,
-                "match_type": s.match_type,
+                "normalized_name": s.normalized_name,
+                "original_text": s.original_text,
+                "evidence_type": s.evidence_type,
+                "review_status": s.review_status,
             }
             for s in skills
         ],
@@ -122,11 +129,25 @@ def export_candidate_data(
                 "entry_type": e.entry_type,
                 "title": e.title,
                 "organization": e.organization,
-                "date_raw": e.date_raw,
+                "start_date_text": e.start_date_text,
+                "end_date_text": e.end_date_text,
+                "review_status": e.review_status,
             }
             for e in entries
         ],
         "assessments": assessment_items,
+        "credentials": [
+            {
+                "id": str(c.id),
+                "credential_type": c.credential_type,
+                "title": c.title,
+                "issuer": c.issuer,
+                "status": c.status,
+                "verification_method": c.verification_method,
+                "consent_recorded": c.consent_recorded,
+            }
+            for c in credentials
+        ],
     }
 
 

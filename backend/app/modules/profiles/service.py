@@ -161,6 +161,8 @@ def extract_profile_from_resume(
         extractor_version=EXTRACTOR_VERSION,
         taxonomy_version=TAXONOMY_ALIAS_VERSION,
         items_extracted=total_items,
+        quality_flags_json=extracted.quality_flags,
+        diagnostics_json=extracted.diagnostics,
     )
     db.add(profile_ext)
     db.flush()
@@ -179,6 +181,7 @@ def extract_profile_from_resume(
                 source_snippet=sk.source_snippet,
                 evidence_type=sk.evidence_type,
                 review_status=sk.review_status,
+                confidence=sk.confidence,
                 dedup_key=sk.dedup_key,
             )
         )
@@ -199,6 +202,8 @@ def extract_profile_from_resume(
                 source_snippet=ent.source_snippet,
                 evidence_type=ent.evidence_type,
                 review_status=ent.review_status,
+                confidence=ent.confidence,
+                quality_flags_json=ent.quality_flags,
                 dedup_key=ent.dedup_key,
             )
         )
@@ -218,7 +223,19 @@ def extract_profile_from_resume(
         },
     )
     db.flush()
+    from app.modules.credentials.service import sync_credentials_from_profile_extraction
+    from app.modules.talent_graph.service import sync_candidate_profile_to_graph
+
+    sync_credentials_from_profile_extraction(
+        db,
+        candidate_id=resume.candidate_id,
+        resume_id=resume.id,
+        profile_extraction_id=profile_ext.id,
+        actor_id=user_id,
+        actor_role=actor_role,
+    )
     sync_candidate_search_document(db, candidate_id=resume.candidate_id)
+    sync_candidate_profile_to_graph(db, candidate_id=resume.candidate_id)
     db.commit()
     db.refresh(profile_ext)
     return ProfileExtractionOut.model_validate(profile_ext)

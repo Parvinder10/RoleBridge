@@ -61,6 +61,8 @@ def test_alembic_clean_upgrade_and_constraints_sqlite(tmp_path: Path) -> None:
         "etl_pipeline_runs",
         "talent_graph_nodes",
         "talent_graph_edges",
+        "candidate_credentials",
+        "credential_verification_events",
     }.issubset(tables)
 
     SessionLocal = sessionmaker(bind=eng)

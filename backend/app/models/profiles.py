@@ -5,6 +5,7 @@ from sqlalchemy import (
     JSON,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -45,6 +46,8 @@ class ProfileExtraction(Base):
     extractor_version: Mapped[str] = mapped_column(String(32), nullable=False)
     taxonomy_version: Mapped[str] = mapped_column(String(32), nullable=False)
     items_extracted: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    quality_flags_json: Mapped[list[str]] = mapped_column(JSONVariant, nullable=False, default=list)
+    diagnostics_json: Mapped[dict] = mapped_column(JSONVariant, nullable=False, default=dict)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -100,6 +103,7 @@ class CandidateSkill(Base):
     source_snippet: Mapped[str] = mapped_column(Text, nullable=False)
     evidence_type: Mapped[str] = mapped_column(String(32), nullable=False)
     review_status: Mapped[str] = mapped_column(String(32), nullable=False, default="EXTRACTED")
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     dedup_key: Mapped[str] = mapped_column(String(128), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -155,6 +159,8 @@ class CandidateProfileEntry(Base):
     source_snippet: Mapped[str] = mapped_column(Text, nullable=False)
     evidence_type: Mapped[str] = mapped_column(String(32), nullable=False)
     review_status: Mapped[str] = mapped_column(String(32), nullable=False, default="EXTRACTED")
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quality_flags_json: Mapped[list[str]] = mapped_column(JSONVariant, nullable=False, default=list)
     dedup_key: Mapped[str] = mapped_column(String(128), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False

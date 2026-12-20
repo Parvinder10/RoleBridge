@@ -328,13 +328,15 @@ def sync_candidate_profile_to_graph(
     )
     # Remove stale candidate edges so deletions/edits synchronize accurately
     db.execute(delete(TalentGraphEdge).where(TalentGraphEdge.source_node_id == cand_node_id))
-    if latest_ext is None:
-        return 0
 
     edge_count = 0
-    skills = db.scalars(
-        select(CandidateSkill).where(CandidateSkill.profile_extraction_id == latest_ext.id)
-    ).all()
+    skills = (
+        db.scalars(
+            select(CandidateSkill).where(CandidateSkill.profile_extraction_id == latest_ext.id)
+        ).all()
+        if latest_ext is not None
+        else []
+    )
     for sk in skills:
         prov = (
             "VERIFIED"
@@ -362,11 +364,15 @@ def sync_candidate_profile_to_graph(
         )
         edge_count += 1
 
-    entries = db.scalars(
-        select(CandidateProfileEntry).where(
-            CandidateProfileEntry.profile_extraction_id == latest_ext.id
-        )
-    ).all()
+    entries = (
+        db.scalars(
+            select(CandidateProfileEntry).where(
+                CandidateProfileEntry.profile_extraction_id == latest_ext.id
+            )
+        ).all()
+        if latest_ext is not None
+        else []
+    )
     for ent in entries:
         prov = (
             "VERIFIED"
@@ -476,6 +482,45 @@ def sync_candidate_profile_to_graph(
                     confidence=0.85,
                 )
                 edge_count += 1
+
+    from app.models.credentials import CandidateCredential
+
+    creds = db.scalars(
+        select(CandidateCredential).where(CandidateCredential.candidate_id == cand.id)
+    ).all()
+    for cred in creds:
+        if cred.status in ("rejected", "expired", "unable_to_verify"):
+            continue
+        if cred.status == "verified":
+            c_prov = "VERIFIED"
+            c_conf = 0.98
+        else:
+            c_prov = "EXTRACTED"
+            c_conf = cred.confidence if cred.confidence is not None else 0.75
+
+        n_type = "qualification" if cred.credential_type == "education" else "certification"
+        e_type = (
+            "HOLDS_QUALIFICATION" if cred.credential_type == "education" else "HOLDS_CERTIFICATION"
+        )
+        dst_id = _upsert_node(
+            db,
+            node_type=n_type,
+            canonical_key=_norm_key(n_type, cred.title),
+            label=cred.title,
+            cache=local_cache,
+        )
+        _upsert_edge(
+            db,
+            source_node_id=cand_node_id,
+            edge_type=e_type,
+            target_node_id=dst_id,
+            provenance_status=c_prov,
+            source_system="credential_verification",
+            source_record_id=cred.id,
+            confidence=c_conf,
+            metadata={"credential_status": cred.status, "issuer": cred.issuer},
+        )
+        edge_count += 1
     return edge_count
 
 

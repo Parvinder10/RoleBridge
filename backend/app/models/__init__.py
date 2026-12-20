@@ -5,6 +5,7 @@ from app.models.assessments import (
 )
 from app.models.audit import AuditEvent
 from app.models.background_jobs import BackgroundJob
+from app.models.credentials import CandidateCredential, CredentialVerificationEvent
 from app.models.data_workspace import (
     DataExport,
     DataImport,
@@ -43,9 +44,11 @@ __all__ = [
     "BackgroundJob",
     "Candidate",
     "CandidateAssessment",
+    "CandidateCredential",
     "CandidateProfileEntry",
     "CandidateSearchDocument",
     "CandidateSkill",
+    "CredentialVerificationEvent",
     "DataExport",
     "DataImport",
     "DataImportRow",

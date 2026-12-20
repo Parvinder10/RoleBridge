@@ -71,6 +71,7 @@ class ExtractedSkillItem:
     evidence_type: str  # DIRECT | NORMALIZED
     review_status: str  # EXTRACTED | UNCERTAIN
     dedup_key: str
+    confidence: float = 0.9
 
 
 @dataclass
@@ -86,12 +87,16 @@ class ExtractedProfileEntryItem:
     evidence_type: str  # DIRECT | NORMALIZED
     review_status: str  # EXTRACTED | UNCERTAIN
     dedup_key: str
+    confidence: float = 0.9
+    quality_flags: list[str] = field(default_factory=list)
 
 
 @dataclass
 class ProfileExtractionResult:
     skills: list[ExtractedSkillItem] = field(default_factory=list)
     entries: list[ExtractedProfileEntryItem] = field(default_factory=list)
+    quality_flags: list[str] = field(default_factory=list)
+    diagnostics: dict[str, object] = field(default_factory=dict)
 
 
 def _hash_key(*parts: str) -> str:
@@ -325,9 +330,103 @@ def extract_structured_profile(
                                 description=None,
                                 source_snippet=line[:500],
                                 evidence_type="DIRECT",
-                                review_status="EXTRACTED",
+                                review_status="EXTRACTED" if org else "UNCERTAIN",
                                 dedup_key=dkey,
                             )
                         )
 
+    _annotate_profile_quality(result)
     return result
+
+
+def _parse_year(text_val: str | None) -> int | None:
+    if not text_val:
+        return None
+    m = re.search(r"\b((?:19|20)\d{2})\b", text_val)
+    return int(m.group(1)) if m else None
+
+
+def _annotate_profile_quality(result: ProfileExtractionResult) -> None:
+    """Compute field-level confidence, missing fields, duplicates, and contradictory dates."""
+    for sk in result.skills:
+        sk.confidence = 0.94 if sk.evidence_type == "DIRECT" else 0.86
+        if sk.review_status == "UNCERTAIN":
+            sk.confidence = min(sk.confidence, 0.6)
+
+    seen_semantic_entries: dict[tuple[str, str, str], int] = {}
+    missing_fields_count = 0
+    contradictions: list[str] = []
+    duplicate_count = 0
+    low_confidence_count = 0
+
+    for ent in result.entries:
+        flags: list[str] = []
+        conf = 0.92
+        if ent.entry_type == "experience":
+            if not ent.organization:
+                flags.append("MISSING_ORGANIZATION")
+                missing_fields_count += 1
+                conf -= 0.15
+            if not ent.start_date_text:
+                flags.append("MISSING_DATES")
+                missing_fields_count += 1
+                conf -= 0.15
+        elif ent.entry_type in ("education", "certification"):
+            if not ent.organization:
+                flags.append("MISSING_ISSUER")
+                missing_fields_count += 1
+                conf -= 0.15
+            if not ent.start_date_text and not ent.end_date_text:
+                flags.append("MISSING_DATES")
+                missing_fields_count += 1
+                conf -= 0.1
+
+        y_start = _parse_year(ent.start_date_text)
+        y_end = _parse_year(ent.end_date_text)
+        if y_start is not None and y_end is not None and y_start > y_end:
+            flags.append("CONTRADICTORY_DATES")
+            contradictions.append(
+                f"{ent.entry_type} '{ent.title or ''}' has start year {y_start} > end year {y_end}"
+            )
+            ent.review_status = "UNCERTAIN"
+            conf = min(conf, 0.45)
+
+        sem_key = (
+            ent.entry_type,
+            (ent.title or "").strip().lower(),
+            (ent.organization or "").strip().lower(),
+        )
+        if sem_key in seen_semantic_entries:
+            flags.append("DUPLICATE_ENTRY")
+            duplicate_count += 1
+            conf = min(conf, 0.65)
+        else:
+            seen_semantic_entries[sem_key] = 1
+
+        if ent.review_status == "UNCERTAIN":
+            conf = min(conf, 0.65)
+        ent.confidence = round(max(0.1, conf), 3)
+        if ent.confidence < 0.75:
+            flags.append("LOW_CONFIDENCE")
+            low_confidence_count += 1
+        ent.quality_flags = list(dict.fromkeys(flags))
+
+    overall_flags: list[str] = []
+    if missing_fields_count > 0:
+        overall_flags.append("MISSING_FIELDS")
+    if contradictions:
+        overall_flags.append("CONTRADICTORY_INFORMATION")
+    if duplicate_count > 0:
+        overall_flags.append("DUPLICATE_ENTRIES")
+    if low_confidence_count > 0:
+        overall_flags.append("LOW_CONFIDENCE_ITEMS")
+
+    result.quality_flags = overall_flags
+    result.diagnostics = {
+        "missing_fields_count": missing_fields_count,
+        "contradictions": contradictions,
+        "duplicate_entries_count": duplicate_count,
+        "low_confidence_items_count": low_confidence_count,
+        "total_skills": len(result.skills),
+        "total_entries": len(result.entries),
+    }

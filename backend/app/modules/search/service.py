@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.embeddings import EmbeddingError, get_embedding_provider
 from app.core.errors import AppError
+from app.models.credentials import CandidateCredential
 from app.models.identity import Candidate
 from app.models.jobs import SkillTaxonomy
 from app.models.profiles import CandidateProfileEntry, CandidateSkill
@@ -352,6 +353,18 @@ def search_candidates(
         ).all():
             entries_by_cid.setdefault(ent.candidate_id, []).append(ent)
 
+    verified_creds_by_cid: dict[uuid.UUID, int] = {}
+    if pool_cids:
+        for cred in db.scalars(
+            select(CandidateCredential).where(
+                CandidateCredential.candidate_id.in_(pool_cids),
+                CandidateCredential.status == "verified",
+            )
+        ).all():
+            verified_creds_by_cid[cred.candidate_id] = (
+                verified_creds_by_cid.get(cred.candidate_id, 0) + 1
+            )
+
     req_set = {s.lower() for s in parsed.required_skills}
     pref_set = {s.lower() for s in parsed.preferred_skills}
 
@@ -489,6 +502,9 @@ def search_candidates(
 
         cand_skills = skills_by_cid.get(cid, [])
         prov_counts: Counter[str] = Counter(_classify_skill_provenance(s) for s in cand_skills)
+        v_cred_count = verified_creds_by_cid.get(cid, 0)
+        if v_cred_count > 0:
+            prov_counts["VERIFIED_CREDENTIALS"] = v_cred_count
         cand_skill_names_lower = {s.normalized_name.lower() for s in cand_skills}
 
         matched_req = [

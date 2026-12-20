@@ -78,6 +78,10 @@ export interface ResumeExtraction {
   status: string;
   extractor_name: string;
   extractor_version: string;
+  extraction_method?: string;
+  confidence?: number | null;
+  quality_flags_json?: string[];
+  diagnostics_json?: Record<string, unknown>;
   page_count: number | null;
   block_count: number;
   error_code: string | null;
@@ -99,6 +103,9 @@ export interface EvidenceBlock {
   block_index: number;
   block_type: string;
   page_number: number | null;
+  extraction_method?: string;
+  confidence?: number | null;
+  section_hint?: string | null;
   raw_text: string;
   char_start: number;
   char_end: number;
@@ -123,8 +130,69 @@ export interface ProfileExtraction {
   extractor_version: string;
   taxonomy_version: string;
   items_extracted: number;
+  quality_flags_json?: string[];
+  diagnostics_json?: Record<string, unknown>;
   error_code: string | null;
   created_at: string;
+}
+
+export interface CandidateCredentialItem {
+  id: string;
+  candidate_id: string;
+  resume_id: string | null;
+  profile_extraction_id: string | null;
+  profile_entry_id: string | null;
+  evidence_block_id: string | null;
+  credential_type: string;
+  title: string;
+  issuer: string | null;
+  credential_identifier: string | null;
+  issue_date_text: string | null;
+  expiry_date_text: string | null;
+  parsed_issue_date: string | null;
+  parsed_expiry_date: string | null;
+  status: string;
+  verification_method: string;
+  issuer_reference: string | null;
+  source_snippet: string | null;
+  evidence_purged: boolean;
+  confidence: number | null;
+  flags_json: string[];
+  reviewer_id: string | null;
+  reviewed_at: string | null;
+  decision_rationale: string | null;
+  review_version: number;
+  consent_recorded: boolean;
+  consent_recorded_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CredentialVerificationEventItem {
+  id: string;
+  credential_id: string;
+  actor_id: string | null;
+  actor_role: string;
+  action: string;
+  previous_status: string | null;
+  new_status: string;
+  verification_method: string | null;
+  issuer_reference: string | null;
+  rationale: string;
+  metadata_json: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface CredentialDetailResponse {
+  credential: CandidateCredentialItem;
+  events: CredentialVerificationEventItem[];
+}
+
+export interface ExternalVerificationCheckResponse {
+  provider_name: string;
+  available: boolean;
+  status: string;
+  detail: string;
 }
 
 export interface CandidateSkillItem {

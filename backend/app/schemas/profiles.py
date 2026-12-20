@@ -18,6 +18,8 @@ class ProfileExtractionOut(BaseModel):
     extractor_version: str
     taxonomy_version: str
     items_extracted: int
+    quality_flags_json: list[str] = Field(default_factory=list)
+    diagnostics_json: dict[str, Any] = Field(default_factory=dict)
     error_code: str | None = None
     created_at: datetime
 
@@ -36,6 +38,7 @@ class CandidateSkillOut(BaseModel):
     source_snippet: str
     evidence_type: str
     review_status: str
+    confidence: float | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -57,6 +60,8 @@ class CandidateProfileEntryOut(BaseModel):
     source_snippet: str
     evidence_type: str
     review_status: str
+    confidence: float | None = None
+    quality_flags_json: list[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 

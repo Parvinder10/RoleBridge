@@ -2,8 +2,10 @@ import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -11,9 +13,12 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+
+JSONVariant = JSON().with_variant(JSONB(), "postgresql")
 
 
 def utcnow() -> datetime:
@@ -36,6 +41,10 @@ class ResumeExtraction(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     extractor_name: Mapped[str] = mapped_column(String(64), nullable=False)
     extractor_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    extraction_method: Mapped[str] = mapped_column(String(32), nullable=False, default="pdf_text")
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quality_flags_json: Mapped[list[str]] = mapped_column(JSONVariant, nullable=False, default=list)
+    diagnostics_json: Mapped[dict] = mapped_column(JSONVariant, nullable=False, default=dict)
     page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     block_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -80,6 +89,9 @@ class ResumeEvidenceBlock(Base):
     block_index: Mapped[int] = mapped_column(Integer, nullable=False)
     block_type: Mapped[str] = mapped_column(String(32), nullable=False)
     page_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    extraction_method: Mapped[str] = mapped_column(String(32), nullable=False, default="pdf_text")
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    section_hint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     raw_text: Mapped[str] = mapped_column(Text, nullable=False)
     char_start: Mapped[int] = mapped_column(Integer, nullable=False)
     char_end: Mapped[int] = mapped_column(Integer, nullable=False)

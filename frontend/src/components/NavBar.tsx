@@ -61,6 +61,9 @@ export function NavBar({ user }: { user: User | null }) {
                 <Link href="/talent-graph" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
                   Talent Graph
                 </Link>
+                <Link href="/credentials" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
+                  Credentials
+                </Link>
                 <Link href="/voice" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
                   Voice
                 </Link>
@@ -73,6 +76,9 @@ export function NavBar({ user }: { user: User | null }) {
               </Link>
               <Link href="/profile" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
                 Profile
+              </Link>
+              <Link href="/credentials" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
+                Credentials
               </Link>
               <Link href="/assessments" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
                 Assessments

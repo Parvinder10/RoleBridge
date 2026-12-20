@@ -195,7 +195,20 @@ export default function ResumeReviewPage() {
                       : "Not started"}
                   </strong>
                   {latestExtraction?.error_code ? ` · ${latestExtraction.error_code}` : ""}
+                  {latestExtraction?.extraction_method
+                    ? ` · Method: ${latestExtraction.extraction_method}`
+                    : ""}
+                  {latestExtraction?.confidence !== undefined &&
+                  latestExtraction?.confidence !== null
+                    ? ` · Confidence: ${Math.round(latestExtraction.confidence * 100)}%`
+                    : ""}
                 </p>
+                {latestExtraction?.quality_flags_json &&
+                  latestExtraction.quality_flags_json.length > 0 && (
+                    <p style={{ margin: "0.25rem 0 0 0", fontSize: "0.8rem", color: "#92400E" }}>
+                      Flags: {latestExtraction.quality_flags_json.join(", ")}
+                    </p>
+                  )}
               </div>
               <div style={{ display: "flex", gap: "0.5rem" }}>
                 <button

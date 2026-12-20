@@ -13,6 +13,7 @@ from app.modules.assessments.router import router as assessments_router
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.background_jobs.router import router as background_jobs_router
+from app.modules.credentials.router import router as credentials_router
 from app.modules.extraction.router import router as extraction_router
 from app.modules.health.router import router as health_router
 from app.modules.ingestion.router import router as ingestion_router
@@ -88,6 +89,7 @@ def create_app() -> FastAPI:
     app.include_router(assessments_router, prefix=settings.api_prefix)
     app.include_router(audit_router, prefix=settings.api_prefix)
     app.include_router(background_jobs_router, prefix=settings.api_prefix)
+    app.include_router(credentials_router, prefix=settings.api_prefix)
     app.include_router(privacy_router, prefix=settings.api_prefix)
     app.include_router(voice_router, prefix=settings.api_prefix)
     app.include_router(ingestion_router, prefix=settings.api_prefix)

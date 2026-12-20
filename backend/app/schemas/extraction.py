@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -14,6 +15,10 @@ class ResumeExtractionOut(BaseModel):
     status: str
     extractor_name: str
     extractor_version: str
+    extraction_method: str = "pdf_text"
+    confidence: float | None = None
+    quality_flags_json: list[str] = Field(default_factory=list)
+    diagnostics_json: dict[str, Any] = Field(default_factory=dict)
     page_count: int | None
     block_count: int
     error_code: str | None = None
@@ -37,6 +42,9 @@ class EvidenceBlockOut(BaseModel):
     block_index: int
     block_type: str
     page_number: int | None
+    extraction_method: str = "pdf_text"
+    confidence: float | None = None
+    section_hint: str | None = None
     raw_text: str
     char_start: int
     char_end: int

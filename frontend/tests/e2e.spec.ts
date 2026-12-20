@@ -246,10 +246,10 @@ test.describe("RoleBridge E2E", () => {
     await page.getByRole("link", { name: /Data Workspace/i }).click();
     await expect(page).toHaveURL(/\/data-workspace$/);
     await page.getByRole("button", { name: /\+ Add Row/i }).click();
-    await page.getByPlaceholder("Full Name*").fill("E2E Graph Candidate");
-    await page.getByPlaceholder("Email").fill("e2e-graph@example.com");
-    await page.getByPlaceholder("Current Title").fill("Backend Engineer");
-    await page.getByPlaceholder("Employer").fill("RoleBridge Labs");
+    await page.getByPlaceholder("Full Name*", { exact: true }).fill("E2E Graph Candidate");
+    await page.getByPlaceholder("Email", { exact: true }).fill("e2e-graph@example.com");
+    await page.getByPlaceholder("Current Title", { exact: true }).fill("Backend Engineer");
+    await page.getByPlaceholder("Employer", { exact: true }).fill("RoleBridge Labs");
     await page.getByRole("button", { name: /Create Row/i }).click();
     await expect(page.getByText(/Created normalized workspace record/i)).toBeVisible();
 
@@ -268,7 +268,7 @@ test.describe("RoleBridge E2E", () => {
     await expect(page.getByText(/Import finished \(COMPLETED\)/i)).toBeVisible();
 
     // Talent Graph sync & role matching
-    await page.getByRole("link", { name: /Talent Graph/i }).click();
+    await page.getByRole("link", { name: "Talent Graph", exact: true }).click();
     await expect(page).toHaveURL(/\/talent-graph$/);
     await page.getByRole("button", { name: /Synchronize Talent Graph/i }).click();
     await expect(page.getByText(/Synced Talent Graph/i)).toBeVisible();

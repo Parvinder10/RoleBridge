@@ -27,3 +27,5 @@ frontend/next-env.d.ts
 evals/reports/
 storage/
 backend/storage/
+.vercel/
+frontend/.vercel/

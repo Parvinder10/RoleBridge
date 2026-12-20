@@ -8,6 +8,7 @@ export interface User {
   is_active: boolean;
   created_at: string;
   candidate_id: string | null;
+  csrf_token?: string | null;
 }
 
 export interface JobRequirement {
@@ -510,12 +511,63 @@ export interface CandidateAssessment {
   reviews?: AssessmentReview[];
 }
 
+let cachedCsrfToken: string | null = null;
+
+function setCachedCsrf(token: string | null): void {
+  cachedCsrfToken = token;
+  if (typeof window !== "undefined") {
+    try {
+      if (token) {
+        window.sessionStorage.setItem("rb_csrf_token", token);
+      } else {
+        window.sessionStorage.removeItem("rb_csrf_token");
+      }
+    } catch {
+      // Ignore storage access errors in constrained browser modes
+    }
+  }
+}
+
 function getCsrfCookie(): string | null {
-  if (typeof document === "undefined") return null;
-  const match = document.cookie
-    .split("; ")
-    .find((row) => row.startsWith("rb_csrf="));
-  return match ? decodeURIComponent(match.split("=")[1]) : null;
+  if (typeof document !== "undefined") {
+    const match = document.cookie
+      .split("; ")
+      .find((row) => row.startsWith("rb_csrf="));
+    if (match) {
+      return decodeURIComponent(match.split("=")[1]);
+    }
+  }
+  if (cachedCsrfToken) return cachedCsrfToken;
+  if (typeof window !== "undefined") {
+    try {
+      const stored = window.sessionStorage.getItem("rb_csrf_token");
+      if (stored) {
+        cachedCsrfToken = stored;
+        return stored;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+  return null;
+}
+
+async function ensureCsrfToken(): Promise<string | null> {
+  const existing = getCsrfCookie();
+  if (existing) return existing;
+  try {
+    const res = await fetch(`${API_BASE}/auth/me`, { credentials: "include" });
+    if (res.ok) {
+      const me = (await res.json().catch(() => null)) as { csrf_token?: string | null } | null;
+      if (me?.csrf_token) {
+        setCachedCsrf(me.csrf_token);
+        return me.csrf_token;
+      }
+    }
+  } catch {
+    // Ignore hydrate error and let subsequent request surface any auth/network failure
+  }
+  return null;
 }
 
 export class ApiError extends Error {
@@ -540,7 +592,7 @@ export async function apiFetch<T>(
 
   const method = (options.method || "GET").toUpperCase();
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
-    const csrf = getCsrfCookie();
+    const csrf = await ensureCsrfToken();
     if (csrf) {
       headers.set("X-CSRF-Token", csrf);
     }
@@ -551,6 +603,10 @@ export async function apiFetch<T>(
     headers,
     credentials: "include",
   });
+
+  if (path === "/auth/logout" && (res.ok || res.status === 204 || res.status === 401)) {
+    setCachedCsrf(null);
+  }
 
   if (res.status === 204) {
     return undefined as T;
@@ -565,19 +621,22 @@ export async function apiFetch<T>(
       err?.message || `Request failed with status ${res.status}`
     );
   }
+  if (data && typeof data === "object" && typeof data.csrf_token === "string" && data.csrf_token) {
+    setCachedCsrf(data.csrf_token);
+  }
   return data as T;
 }
 
-export function uploadResumeFile(
+export async function uploadResumeFile(
   file: File,
   onProgress?: (percent: number) => void
 ): Promise<ResumeItem> {
+  const csrf = await ensureCsrfToken();
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_BASE}/resumes`);
     xhr.withCredentials = true;
 
-    const csrf = getCsrfCookie();
     if (csrf) {
       xhr.setRequestHeader("X-CSRF-Token", csrf);
     }
@@ -786,7 +845,7 @@ export async function uploadVoiceResponse(
   }
   formData.append("file", file);
 
-  const csrf = getCsrfCookie();
+  const csrf = await ensureCsrfToken();
   const res = await fetch(`${API_BASE}/voice/responses`, {
     method: "POST",
     credentials: "include",
@@ -1076,7 +1135,7 @@ export async function listWorkspaceExports(): Promise<DataExportItem[]> {
 export async function uploadImportPreview(file: File): Promise<ImportPreview> {
   const form = new FormData();
   form.append("file", file);
-  const csrf = getCsrfCookie();
+  const csrf = await ensureCsrfToken();
   const res = await fetch(`${API_BASE}/imports/preview`, {
     method: "POST",
     credentials: "include",

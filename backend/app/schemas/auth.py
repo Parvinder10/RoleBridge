@@ -24,6 +24,7 @@ class UserOut(BaseModel):
     is_active: bool
     created_at: datetime
     candidate_id: UUID | None = None
+    csrf_token: str | None = None
 
 
 class AuthResponse(BaseModel):

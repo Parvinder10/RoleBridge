@@ -278,4 +278,37 @@ def test_trusted_host_and_webhook_ai_rate_limiting(
         monkeypatch.delenv("RATE_LIMIT_AI_MAX", raising=False)
         get_settings.cache_clear()
 
-    assert wait_for_database(max_attempts=1, retry_delay=0.01) in (True, False)
+    from sqlalchemy.exc import OperationalError
+
+    import app.modules.background_jobs.worker as worker_mod
+
+    monkeypatch.setattr(
+        worker_mod,
+        "check_db_health",
+        lambda _db: (_ for _ in ()).throw(OperationalError("stmt", {}, RuntimeError("down"))),
+    )
+    assert wait_for_database(max_attempts=2, retry_delay=0.01) is False
+
+
+def test_cross_origin_csrf_session_endpoint_and_render_port_cmd(
+    client: TestClient, db_session: Session
+) -> None:
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "cross.origin.csrf@example.com",
+            "password": "StrongPassword123!",
+            "full_name": "Cross Origin Tester",
+        },
+    )
+    assert reg.status_code == 201
+    token = reg.json()["csrf_token"]
+
+    me = client.get("/api/v1/auth/me")
+    assert me.status_code == 200
+    assert me.json()["csrf_token"] == token
+
+    df = (Path(__file__).resolve().parents[2] / "backend" / "Dockerfile").read_text(
+        encoding="utf-8"
+    )
+    assert "${PORT:-8000}" in df

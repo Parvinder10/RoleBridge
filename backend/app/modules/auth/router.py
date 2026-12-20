@@ -105,7 +105,9 @@ def me(
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ) -> UserOut:
-    return _build_user_out(db, auth.user)
+    out = _build_user_out(db, auth.user)
+    out.csrf_token = auth.session.csrf_token
+    return out
 
 
 @router.post("/users/{user_id}/roles", response_model=UserOut)

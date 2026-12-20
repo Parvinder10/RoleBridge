@@ -282,7 +282,7 @@ test.describe("RoleBridge E2E", () => {
     await page.getByLabel(/Full Name/i).fill("E2E Credential Candidate");
     await page.getByLabel(/Email/i).fill(email);
     await page.getByLabel(/Password/i).fill("StrongPassword123!");
-    await page.getByRole("button", { name: /Create Account/i }).click();
+    await page.getByRole("button", { name: /Register/i }).click();
     await expect(page).toHaveURL(/\/$/);
 
     await page.getByRole("link", { name: "Credentials", exact: true }).click();

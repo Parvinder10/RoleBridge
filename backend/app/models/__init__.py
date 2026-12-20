@@ -4,6 +4,7 @@ from app.models.assessments import (
     CandidateAssessment,
 )
 from app.models.audit import AuditEvent
+from app.models.background_jobs import BackgroundJob
 from app.models.extraction import (
     ResumeEvidenceBlock,
     ResumeEvidenceCorrection,
@@ -19,11 +20,19 @@ from app.models.profiles import (
 )
 from app.models.resumes import Resume
 from app.models.search import CandidateSearchDocument, SearchRun
+from app.models.voice import (
+    VoiceConsentRecord,
+    VoiceInterviewQuestion,
+    VoiceResponse,
+    VoiceRubricAssessment,
+    VoiceTranscript,
+)
 
 __all__ = [
     "AssessmentCriterionResult",
     "AssessmentReview",
     "AuditEvent",
+    "BackgroundJob",
     "Candidate",
     "CandidateAssessment",
     "CandidateProfileEntry",
@@ -44,4 +53,9 @@ __all__ = [
     "User",
     "UserRole",
     "UserSession",
+    "VoiceConsentRecord",
+    "VoiceInterviewQuestion",
+    "VoiceResponse",
+    "VoiceRubricAssessment",
+    "VoiceTranscript",
 ]

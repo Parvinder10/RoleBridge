@@ -12,12 +12,15 @@ from app.core.rate_limit import get_client_ip
 from app.modules.assessments.router import router as assessments_router
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
+from app.modules.background_jobs.router import router as background_jobs_router
 from app.modules.extraction.router import router as extraction_router
 from app.modules.health.router import router as health_router
 from app.modules.jobs.router import router as jobs_router
+from app.modules.privacy.router import router as privacy_router
 from app.modules.profiles.router import router as profiles_router
 from app.modules.resumes.router import router as resumes_router
 from app.modules.search.router import router as search_router
+from app.modules.voice.router import router as voice_router
 
 
 def create_app() -> FastAPI:
@@ -81,6 +84,9 @@ def create_app() -> FastAPI:
     app.include_router(search_router, prefix=settings.api_prefix)
     app.include_router(assessments_router, prefix=settings.api_prefix)
     app.include_router(audit_router, prefix=settings.api_prefix)
+    app.include_router(background_jobs_router, prefix=settings.api_prefix)
+    app.include_router(privacy_router, prefix=settings.api_prefix)
+    app.include_router(voice_router, prefix=settings.api_prefix)
 
     return app
 

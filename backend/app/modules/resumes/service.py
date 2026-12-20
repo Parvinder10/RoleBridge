@@ -24,6 +24,7 @@ from app.models.resumes import Resume
 from app.models.search import CandidateSearchDocument
 from app.modules.assessments.service import redact_assessment_evidence_for_resume
 from app.modules.audit.service import record_audit_event
+from app.modules.background_jobs.service import enqueue_job
 from app.modules.resumes.validator import (
     UploadValidationError,
     sanitize_display_filename,
@@ -399,6 +400,17 @@ def delete_candidate_resume(
         try:
             storage.delete(key_to_delete)
         except StorageError as exc:
+            enqueue_job(
+                db,
+                job_type="storage.delete_blob",
+                idempotency_key=f"storage_delete:resume:{resume.id}",
+                payload={
+                    "kind": "resume",
+                    "entity_id": str(resume.id),
+                    "storage_key": key_to_delete,
+                },
+            )
+            db.commit()
             raise AppError(
                 status.HTTP_500_INTERNAL_SERVER_ERROR,
                 "STORAGE_DELETE_FAILED",

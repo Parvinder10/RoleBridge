@@ -16,7 +16,7 @@ COPY . .
 
 RUN groupadd --system appuser \
     && useradd --system --gid appuser --home /app --shell /sbin/nologin appuser \
-    && mkdir -p /app/storage/resumes \
+    && mkdir -p /app/storage/resumes /app/storage/audio \
     && chown -R appuser:appuser /app
 
 USER appuser

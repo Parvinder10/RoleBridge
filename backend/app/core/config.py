@@ -39,6 +39,16 @@ class Settings(BaseSettings):
     resume_max_bytes: int = 10 * 1024 * 1024
     resume_max_active_per_candidate: int = 5
 
+    # Private audio storage & retention
+    audio_storage_root: str = "./storage/audio"
+    audio_max_bytes: int = 25 * 1024 * 1024
+    voice_retention_days: int = Field(default=90, ge=1, le=3650)
+
+    # Background worker & lifecycle retention
+    worker_lease_seconds: int = Field(default=120, ge=10, le=3600)
+    worker_poll_interval_seconds: float = Field(default=2.0, ge=0.1, le=60.0)
+    session_retention_days: int = Field(default=30, ge=1, le=365)
+
     # Search & embedding configuration
     embedding_provider: str = "hashing_384"
     embedding_model: str = "rolebridge-hash-384"

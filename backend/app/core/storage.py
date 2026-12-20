@@ -4,7 +4,8 @@ import shutil
 from pathlib import Path
 from typing import Protocol
 
-_OPAQUE_KEY_RE = re.compile(r"^[0-9a-f-]{32,36}\.(pdf|docx)$")
+_DEFAULT_EXTENSIONS = frozenset({"pdf", "docx"})
+_OPAQUE_KEY_RE = re.compile(r"^[0-9a-f-]{32,36}\.([a-z0-9]{2,5})$")
 
 
 class StorageError(Exception):
@@ -26,12 +27,21 @@ class StorageBackend(Protocol):
 class LocalPrivateStorage:
     """Local private filesystem storage outside any publicly served directory."""
 
-    def __init__(self, root_dir: str | Path) -> None:
+    def __init__(
+        self,
+        root_dir: str | Path,
+        *,
+        allowed_extensions: frozenset[str] | set[str] | None = None,
+    ) -> None:
         self.root = Path(root_dir).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
+        self.allowed_extensions = (
+            frozenset(allowed_extensions) if allowed_extensions is not None else _DEFAULT_EXTENSIONS
+        )
 
     def _safe_path(self, storage_key: str) -> Path:
-        if not _OPAQUE_KEY_RE.match(storage_key):
+        match = _OPAQUE_KEY_RE.match(storage_key)
+        if not match or match.group(1) not in self.allowed_extensions:
             raise StorageError("Invalid opaque storage key format.")
         target = (self.root / storage_key).resolve()
         if target.parent != self.root:

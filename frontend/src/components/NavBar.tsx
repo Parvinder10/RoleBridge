@@ -55,6 +55,9 @@ export function NavBar({ user }: { user: User | null }) {
                 <Link href="/assessments" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
                   Assessments
                 </Link>
+                <Link href="/voice" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
+                  Voice
+                </Link>
               </>
             )}
           {user && user.roles.includes("CANDIDATE") && (
@@ -67,6 +70,9 @@ export function NavBar({ user }: { user: User | null }) {
               </Link>
               <Link href="/assessments" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
                 Assessments
+              </Link>
+              <Link href="/voice" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
+                Voice
               </Link>
             </>
           )}

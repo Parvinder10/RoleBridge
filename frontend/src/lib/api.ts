@@ -440,3 +440,218 @@ export function uploadResumeFile(
     xhr.send(formData);
   });
 }
+
+export interface BackgroundJobItem {
+  id: string;
+  job_type: string;
+  idempotency_key: string | null;
+  status: string;
+  priority: number;
+  attempts: number;
+  max_attempts: number;
+  run_after: string;
+  locked_by: string | null;
+  last_error: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface BackgroundJobListResponse {
+  items: BackgroundJobItem[];
+  counts: Record<string, number>;
+}
+
+export interface VoiceConsent {
+  id: string;
+  candidate_id: string;
+  job_version_id: string;
+  granted: boolean;
+  consent_version: string;
+  purpose: string;
+  granted_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface VoiceQuestion {
+  id: string;
+  job_version_id: string;
+  question_order: number;
+  prompt_text: string;
+  rubric_criteria: Array<{
+    criterion: string;
+    description: string;
+    expected_keywords: string[];
+    max_points: number;
+  }>;
+  max_duration_seconds: number;
+}
+
+export interface VoiceTranscript {
+  id: string;
+  voice_response_id: string;
+  stt_provider: string;
+  stt_model_version: string;
+  original_text: string;
+  segments: Array<{ start_sec: number; end_sec: number; text: string }>;
+  corrected_text: string | null;
+  corrected_at: string | null;
+}
+
+export interface VoiceRubricAssessment {
+  id: string;
+  voice_response_id: string;
+  rubric_version: string;
+  criterion_scores: Array<{
+    criterion: string;
+    score: number;
+    max_points: number;
+    matched_keywords: string[];
+    evidence_quote: string | null;
+    start_sec: number | null;
+    end_sec: number | null;
+  }>;
+  total_score: number;
+  max_total_score: number;
+  review_status: "PENDING_REVIEW" | "APPROVED" | "OVERRIDDEN";
+  reviewed_at: string | null;
+  review_rationale: string | null;
+  advisory_notice: string;
+}
+
+export interface VoiceResponseItem {
+  id: string;
+  candidate_id: string;
+  job_version_id: string;
+  question_id: string;
+  original_filename: string;
+  detected_format: string;
+  file_size_bytes: number;
+  status: string;
+  created_at: string;
+  transcript: VoiceTranscript | null;
+  rubric_assessment: VoiceRubricAssessment | null;
+}
+
+export async function listBackgroundJobs(status?: string): Promise<BackgroundJobListResponse> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  return apiFetch<BackgroundJobListResponse>(`/background-jobs${query}`);
+}
+
+export async function retryBackgroundJob(jobId: string): Promise<BackgroundJobItem> {
+  return apiFetch<BackgroundJobItem>(`/background-jobs/${jobId}/retry`, { method: "POST" });
+}
+
+export async function exportCandidateData(): Promise<Record<string, unknown>> {
+  return apiFetch<Record<string, unknown>>("/privacy/export");
+}
+
+export async function anonymizeCandidateAccount(): Promise<{ status: string }> {
+  return apiFetch<{ status: string }>("/privacy/anonymize", { method: "POST" });
+}
+
+export async function getVoiceConsent(jobVersionId: string): Promise<VoiceConsent | null> {
+  return apiFetch<VoiceConsent | null>(`/voice/consent/${jobVersionId}`);
+}
+
+export async function grantVoiceConsent(jobVersionId: string): Promise<VoiceConsent> {
+  return apiFetch<VoiceConsent>("/voice/consent", {
+    method: "POST",
+    body: JSON.stringify({ job_version_id: jobVersionId }),
+  });
+}
+
+export async function revokeVoiceConsent(jobVersionId: string): Promise<{ status: string }> {
+  return apiFetch<{ status: string }>("/voice/consent/revoke", {
+    method: "POST",
+    body: JSON.stringify({ job_version_id: jobVersionId }),
+  });
+}
+
+export async function listVoiceQuestions(jobVersionId: string): Promise<VoiceQuestion[]> {
+  return apiFetch<VoiceQuestion[]>(`/voice/questions/${jobVersionId}`);
+}
+
+export async function createVoiceQuestion(payload: {
+  job_version_id: string;
+  question_order: number;
+  prompt_text: string;
+  rubric_criteria: Array<{
+    criterion: string;
+    description: string;
+    expected_keywords: string[];
+    max_points: number;
+  }>;
+  max_duration_seconds: number;
+}): Promise<VoiceQuestion> {
+  return apiFetch<VoiceQuestion>("/voice/questions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listVoiceResponses(jobVersionId?: string): Promise<VoiceResponseItem[]> {
+  const query = jobVersionId ? `?job_version_id=${encodeURIComponent(jobVersionId)}` : "";
+  return apiFetch<VoiceResponseItem[]>(`/voice/responses${query}`);
+}
+
+export async function uploadVoiceResponse(
+  jobVersionId: string,
+  questionId: string,
+  file: File,
+  transcriptHint?: string
+): Promise<VoiceResponseItem> {
+  const formData = new FormData();
+  formData.append("job_version_id", jobVersionId);
+  formData.append("question_id", questionId);
+  if (transcriptHint?.trim()) {
+    formData.append("transcript_hint", transcriptHint.trim());
+  }
+  formData.append("file", file);
+
+  const csrf = getCsrfCookie();
+  const res = await fetch(`${API_BASE}/voice/responses`, {
+    method: "POST",
+    credentials: "include",
+    headers: csrf ? { "X-CSRF-Token": csrf } : {},
+    body: formData,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new ApiError(
+      res.status,
+      data?.error?.code || "VOICE_UPLOAD_FAILED",
+      data?.error?.message || `Upload failed with status ${res.status}`
+    );
+  }
+  return data as VoiceResponseItem;
+}
+
+export async function correctVoiceTranscript(
+  responseId: string,
+  correctedText: string
+): Promise<VoiceTranscript> {
+  return apiFetch<VoiceTranscript>(`/voice/responses/${responseId}/transcript`, {
+    method: "PATCH",
+    body: JSON.stringify({ corrected_text: correctedText }),
+  });
+}
+
+export async function assessVoiceResponse(responseId: string): Promise<VoiceRubricAssessment> {
+  return apiFetch<VoiceRubricAssessment>(`/voice/responses/${responseId}/assess`, {
+    method: "POST",
+  });
+}
+
+export async function reviewVoiceAssessment(
+  responseId: string,
+  payload: { action: "APPROVE" | "OVERRIDE"; review_rationale: string; override_total_score?: number }
+): Promise<VoiceRubricAssessment> {
+  return apiFetch<VoiceRubricAssessment>(`/voice/responses/${responseId}/review`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteVoiceResponse(responseId: string): Promise<void> {
+  await apiFetch<void>(`/voice/responses/${responseId}`, { method: "DELETE" });
+}

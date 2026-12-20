@@ -266,6 +266,7 @@ def probe_model_provider(
         actor_role=actor_role,
         action="MLOPS_PROVIDER_PROBED",
         entity_type="model_provider",
+        entity_id=payload.provider_key,
         metadata={
             "provider_key": payload.provider_key,
             "simulate_failure": payload.simulate_failure,

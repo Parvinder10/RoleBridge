@@ -113,6 +113,23 @@ def test_rag_grounding_agent_eval_and_telemetry_pii_isolation(
     assert "eval.ag.cand@example.com" not in serialized
     assert "Ada Eval" not in serialized
 
+    # Provider probe endpoint (normal + simulated timeout fallback)
+    probe_ok = client.post(
+        "/api/v1/mlops/providers/probe",
+        headers=headers,
+        json={"provider_key": "deterministic_local", "simulate_failure": False},
+    )
+    assert probe_ok.status_code == 200
+    assert probe_ok.json()["telemetry"]["fallback_used"] is False
+
+    probe_fb = client.post(
+        "/api/v1/mlops/providers/probe",
+        headers=headers,
+        json={"provider_key": "deterministic_local", "simulate_failure": True},
+    )
+    assert probe_fb.status_code == 200
+    assert probe_fb.json()["telemetry"]["fallback_used"] is True
+
 
 def test_http_provider_retry_timeout_and_fallback_isolation(db_session: Session) -> None:
     # 1. Transient 502 recovers cleanly on retry without fallback

@@ -303,19 +303,19 @@ test.describe("RoleBridge E2E", () => {
     page,
   }) => {
     await page.goto("/login");
-    await page.getByLabel("Email").fill("e2e-recruiter@example.com");
-    await page.getByLabel("Password").fill("RecruiterPass123!");
-    await page.getByRole("button", { name: /Sign In/i }).click();
+    await page.getByLabel("Email").fill(RECRUITER_EMAIL);
+    await page.getByLabel("Password").fill(RECRUITER_PASSWORD);
+    await page.getByRole("button", { name: /Sign in/i }).click();
     await expect(page).toHaveURL(/\/$/);
 
     // Ensure at least one published job exists
     await page.goto("/jobs/new");
     await page.getByLabel("Job Title").fill("E2E Workflow Python Engineer");
     await page.getByLabel("Description").fill("Python and PostgreSQL engineer for E2E workflow.");
-    await page.getByRole("button", { name: /Create Draft Job/i }).click();
+    await page.getByRole("button", { name: /Save Draft Job/i }).click();
     await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]+$/);
-    await page.getByRole("button", { name: /Publish Version/i }).click();
-    await expect(page.getByText("Published")).toBeVisible();
+    await page.getByRole("button", { name: /Publish v1/i }).click();
+    await expect(page.getByText(/v1 · Published \(Immutable\)/i)).toBeVisible();
 
     await page.getByRole("link", { name: "Workflows & MCP", exact: true }).click();
     await expect(page).toHaveURL(/\/workflows$/);

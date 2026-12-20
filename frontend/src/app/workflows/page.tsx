@@ -518,31 +518,38 @@ export default function WorkflowsPage() {
               </div>
             ))}
 
-            {(selectedDetail.workflow.interview_plan_json?.candidate_plans?.length ?? 0) > 0 && (
+            {selectedDetail.workflow.interview_plan_json?.rubric_principle && (
               <>
                 <h3>Structured Interview Plan</h3>
                 <p style={{ fontSize: "0.85rem", color: "#475569" }}>
                   {selectedDetail.workflow.interview_plan_json.rubric_principle}
                 </p>
-                {selectedDetail.workflow.interview_plan_json.candidate_plans?.map((cp) => (
-                  <div
-                    key={cp.candidate_id}
-                    style={{
-                      border: "1px solid #DCE5F1",
-                      borderRadius: 6,
-                      padding: "0.6rem",
-                      marginBottom: "0.45rem",
-                      fontSize: "0.85rem",
-                    }}
-                  >
-                    <strong>Candidate:</strong> <code>{cp.candidate_id}</code>
-                    <ul style={{ margin: "0.25rem 0 0 1.2rem" }}>
-                      {cp.evidence_gap_questions?.map((q, i) => (
-                        <li key={i}>{q}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
+                {(selectedDetail.workflow.interview_plan_json.candidate_plans?.length ?? 0) ===
+                0 ? (
+                  <p style={{ fontSize: "0.85rem", color: "#64748B" }}>
+                    No shortlisted candidates matched discovery filters for this run.
+                  </p>
+                ) : (
+                  selectedDetail.workflow.interview_plan_json.candidate_plans?.map((cp) => (
+                    <div
+                      key={cp.candidate_id}
+                      style={{
+                        border: "1px solid #DCE5F1",
+                        borderRadius: 6,
+                        padding: "0.6rem",
+                        marginBottom: "0.45rem",
+                        fontSize: "0.85rem",
+                      }}
+                    >
+                      <strong>Candidate:</strong> <code>{cp.candidate_id}</code>
+                      <ul style={{ margin: "0.25rem 0 0 1.2rem" }}>
+                        {cp.evidence_gap_questions?.map((q, i) => (
+                          <li key={i}>{q}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))
+                )}
               </>
             )}
           </div>

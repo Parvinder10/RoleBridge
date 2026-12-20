@@ -1,64 +1,33 @@
-# RoleBridge — Engineering Milestones
+# RoleBridge — Architecture & Release Roadmap
 
-**Document Scope:** Internal engineering milestones and dependency plan. See [Feature Truth Ledger](../FEATURE_TRUTH_LEDGER.md) for current implementation and verification status.
-
----
-
-## Phase Overview & Dependencies
+**Document Scope:** Architectural dependencies and release track overview. See [Feature Truth Ledger](../FEATURE_TRUTH_LEDGER.md) for current implementation and CI verification status.
 
 ```mermaid
 flowchart LR
-    P0["Phase 0: Architecture & Blueprint"] --> P1["Phase 1: Core Platform, DB, Auth & Jobs"]
-    P1 --> P2["Phase 2: Ingestion, Taxonomy & Eligibility"]
-    P2 --> P3["Phase 3: Hybrid Retrieval, Ranking & Evals"]
-    P2 --> P4["Phase 4: Consent Voice Assessment & UI"]
-    P3 & P4 --> P5["Phase 5: Fairness, Security Hardening & E2E"]
+    CORE["Core Platform, Auth, Jobs & Audit"] --> DOCS["Document Ingestion, Profiles & Eligibility"]
+    DOCS --> SEARCH["Hybrid Search, Workflows & MCP"]
+    DOCS --> VOICE["Consent Voice Assessment"]
+    CORE --> WORKSPACE["Data Workspace, Talent Graph, Contracts & Webhooks"]
+    SEARCH & VOICE & WORKSPACE --> HARDEN["MLOps Evaluation, Security Hardening & Deployment Readiness"]
 ```
 
----
+## Platform Modules & Dependencies
 
-## Phase 1: Foundation, Auth, DB & Job Versioning
-- **Dependencies:** Phase 0 approval.
-- **Work:**
-  - Docker Compose (`frontend`, `api`, `worker`, `postgres:pg16+pgvector`).
-  - Alembic migrations for core schema (`users`, `jobs`, `job_versions`, `job_requirements`, `skill_taxonomy`, `audit_events`, `background_jobs`).
-  - Auth/RBAC middleware (separating `users` from `candidates`) + O\*NET v29.0 `skill_taxonomy` seed script + `NOTICE.md` CC BY 4.0 attribution.
-  - PostgreSQL `background_jobs` worker with leases, crash recovery, retry backoff, and dead-letter handling.
-  - Next.js shell + Recruiter Job Creation/Versioning UI.
-- **Phase Gate 1:** `pytest` integration tests pass for auth, RBAC boundaries, and immutable `job_versions`; CI pipeline green.
+1. **Foundation, Identity & Immutable Jobs**
+   - Separate `users` authentication table from `candidates` profiles, Argon2id hashing, `HttpOnly` sessions, and CSRF validation.
+   - Job creation, O\*NET v29.0 skill taxonomy import, and PostgreSQL immutability triggers (`trg_job_versions_immutable`, `trg_job_requirements_immutable`).
+   - PostgreSQL `background_jobs` worker (`FOR UPDATE SKIP LOCKED`, leases, crash recovery, backoff, dead-letter queue).
 
-## Phase 2: Resume Ingestion, Evidence Linking & Deterministic Eligibility
-- **Dependencies:** Phase 1.
-- **Work:**
-  - File validation (magic bytes, size, zip-bomb checks) + replaceable `StorageBackend` (private Docker volume in dev).
-  - Async worker with PyMuPDF & `python-docx` page-level extraction.
-  - Replaceable `LLMProvider` structured extraction + strict Pydantic schema & evidence-anchoring validation (not relying on delimiters alone) + candidate field correction API/UI.
-  - Deterministic Eligibility Engine (`ELIGIBLE` / `NOT_ELIGIBLE` / `INSUFFICIENT_EVIDENCE`) + `recruiter_reviews` override & audit trail.
-- **Phase Gate 2:** Extraction F1 >= 0.85 on synthetic benchmark; 100% unit test pass on deterministic eligibility (0% false exclusion on missing dates).
+2. **Resume Processing, Profiles & Deterministic Eligibility**
+   - Streaming PDF/DOCX validation, opaque UUID storage (`StorageBackend`), block/page evidence preservation, and structured profile extraction.
+   - Deterministic rule engine returning `ELIGIBLE`, `NOT_ELIGIBLE`, or `INSUFFICIENT_EVIDENCE` with snapshotted evidence and optimistic human review overrides.
 
-## Phase 3: Hybrid Retrieval, Explainable Ranking & Benchmarks
-- **Dependencies:** Phase 2.
-- **Work:**
-  - `EmbeddingProvider` (384-dim `all-MiniLM-L6-v2` initial benchmark, provider/model/version/dim recorded) + `pgvector` HNSW index + re-embedding migration script + PostgreSQL FTS `tsvector`.
-  - Hybrid fusion (`bm25 + vector + skill_match`) + optional cross-encoder reranker.
-  - Evidence-linked ranking explanations UI.
-  - Retrieval evaluation harness (`Recall@5`, `Recall@10`, `MRR`, `nDCG@10`) comparing `bm25` vs `vector` vs `hybrid` vs `hybrid_rerank`.
-- **Phase Gate 3:** Hybrid retrieval outperforms single-mode baselines on synthetic `relevance_judgements` benchmark; sync search < 500 ms p95.
+3. **Hybrid Search, Workflows, Voice & Data Intelligence**
+   - Weighted PostgreSQL FTS + `pgvector` HNSW cosine retrieval (`HashingEmbeddingProvider` baseline) with RRF fusion and evidence citations.
+   - Consent-gated voice assessment with private audio auditing, transcript corrections, and rubric scoring.
+   - Universal dataset ingestion (up to 100,000 rows), paginated spreadsheet editing workspace, Talent Graph matching, versioned data contracts, lineage events, and signed webhooks.
+   - Resumable agentic workflows with human approvals, audited MCP tool execution, MLOps evaluation suites, provider fallback routing, and feedback curation.
 
-## Phase 4: Consent-Based Voice Assessment
-- **Dependencies:** Phase 2 (can run in parallel with Phase 3).
-- **Work:**
-  - `consent_records` API/UI gate (`403` without consent).
-  - Standardized `interview_questions` + browser audio recording/upload.
-  - `STTProvider` (`faster-whisper` local default) + candidate transcript correction UI + private audio access auditing.
-  - Content-only rubric `assessment_results` citing verbatim transcript timestamps + mandatory human review gate + retention/deletion sweeper.
-- **Phase Gate 4:** STT WER <= 0.15 on clean test audio; 100% of rubric scores cite transcript quotes; deletion removes audio & logs `audit_events`.
-
-## Phase 5: Fairness, Security Hardening & Full E2E Verification
-- **Dependencies:** Phases 3 & 4.
-- **Work:**
-  - Counterfactual fairness & paraphrase stability evaluation suite + adversarial prompt-injection tests (hidden text, embedded instructions).
-  - Rate limiting, backup/restore drill, prompt-injection adversarial tests.
-  - Full Playwright E2E suite covering all 4 critical journeys.
-  - Populate `CLAIM_VERIFICATION.md` and `FEATURE_TRUTH_LEDGER.md` with measured evidence.
-- **Phase Gate 5:** All CI, E2E, security, and fairness gates pass with recorded evidence.
+4. **Remaining Production Integrations (Pre-Deployment / Future Work)**
+   - Provision customer Supabase PostgreSQL + `pgvector`, private Supabase Storage bucket, Render web/worker services, and Vercel project variables via [Deployment Runbook](DEPLOYMENT_RUNBOOK.md).
+   - Enable optional external LLM, OCR, malware-scanning, or edge rate-limiting infrastructure when customer credentials and traffic profiles require them.

@@ -7,12 +7,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import delete, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.database import SessionLocal
+from app.core.database import SessionLocal, check_db_health
 from app.core.logging import configure_logging
-from app.core.storage import LocalPrivateStorage, StorageBackend
+from app.core.storage import StorageBackend
 from app.models.identity import UserSession
 from app.models.resumes import Resume
 from app.modules.background_jobs.service import (
@@ -24,6 +25,7 @@ from app.modules.extraction.service import run_resume_extraction
 from app.modules.profiles.service import extract_profile_from_resume
 from app.modules.resumes.service import get_resume_storage
 from app.modules.search.indexer import sync_candidate_search_document
+from app.modules.voice.service import get_audio_storage
 
 logger = logging.getLogger("rolebridge.worker")
 _STOP_REQUESTED = False
@@ -70,14 +72,10 @@ def _handle_search_reindex_candidate(db: Session, payload: dict[str, Any]) -> No
 def _handle_storage_delete_blob(db: Session, payload: dict[str, Any]) -> None:
     storage_key = str(payload["storage_key"])
     kind = str(payload.get("kind") or "resume")
-    settings = get_settings()
     if kind == "audio":
-        storage = LocalPrivateStorage(
-            settings.audio_storage_root,
-            allowed_extensions={"wav", "webm", "ogg", "mp3", "m4a"},
-        )
+        storage = get_audio_storage()
     else:
-        storage = LocalPrivateStorage(settings.resume_storage_root)
+        storage = get_resume_storage()
 
     storage.delete(storage_key)
 
@@ -191,6 +189,19 @@ def _on_signal(_signum: int, _frame: Any) -> None:
     _STOP_REQUESTED = True
 
 
+def wait_for_database(*, max_attempts: int = 5, retry_delay: float = 1.0) -> bool:
+    for attempt in range(1, max_attempts + 1):
+        try:
+            with SessionLocal() as db:
+                check_db_health(db)
+            return True
+        except SQLAlchemyError:
+            logger.warning("worker_db_wait", extra={"attempt": attempt, "max": max_attempts})
+            if attempt < max_attempts:
+                time.sleep(retry_delay * attempt)
+    return False
+
+
 def run_worker_loop() -> None:
     configure_logging()
     signal.signal(signal.SIGTERM, _on_signal)
@@ -198,13 +209,19 @@ def run_worker_loop() -> None:
 
     settings = get_settings()
     worker_id = f"{socket.gethostname()}-{uuid.uuid4().hex[:8]}"
+    if not wait_for_database():
+        logger.error("worker_startup_db_unavailable", extra={"worker_id": worker_id})
+        return
     logger.info("background_worker_started", extra={"worker_id": worker_id})
 
     while not _STOP_REQUESTED:
         processed = False
-        with SessionLocal() as db:
-            processed = process_one_job(db, worker_id=worker_id)
-        if not processed:
+        try:
+            with SessionLocal() as db:
+                processed = process_one_job(db, worker_id=worker_id)
+        except SQLAlchemyError:
+            logger.exception("worker_poll_db_error", extra={"worker_id": worker_id})
+        if not processed and not _STOP_REQUESTED:
             time.sleep(settings.worker_poll_interval_seconds)
 
     logger.info("background_worker_stopped", extra={"worker_id": worker_id})

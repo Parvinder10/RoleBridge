@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.core.storage import LocalPrivateStorage, StorageBackend, StorageError
+from app.core.storage import StorageBackend, StorageError, create_private_storage
 from app.models.extraction import (
     ResumeEvidenceBlock,
     ResumeEvidenceCorrection,
@@ -34,7 +34,10 @@ from app.schemas.resumes import ResumeOut
 
 
 def get_resume_storage() -> StorageBackend:
-    return LocalPrivateStorage(get_settings().resume_storage_root)
+    return create_private_storage(
+        kind="resumes",
+        local_root=get_settings().resume_storage_root,
+    )
 
 
 def get_candidate_for_user(db: Session, user_id: uuid.UUID) -> Candidate:

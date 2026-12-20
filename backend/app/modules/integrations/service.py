@@ -12,7 +12,9 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.network import validate_external_http_url
 from app.models.data_workspace import DataImport, TalentRecord
 from app.models.integrations import (
     DataLineageEvent,
@@ -117,6 +119,20 @@ def upsert_integration_connection(
             IntegrationConnection.provider_key == payload.provider_key,
         )
     )
+    endpoint_cleaned: str | None = None
+    if payload.endpoint_url and payload.endpoint_url.strip():
+        try:
+            endpoint_cleaned = validate_external_http_url(
+                payload.endpoint_url.strip(),
+                require_https=(get_settings().app_env == "production"),
+            )
+        except ValueError as exc:
+            raise AppError(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "UNSAFE_EXTERNAL_URL",
+                str(exc),
+            ) from exc
+
     env_name = (payload.secret_env_var or "").strip()
     secret_ok = bool(env_name and os.environ.get(env_name, "").strip())
     init_status = (
@@ -132,7 +148,7 @@ def upsert_integration_connection(
             provider_key=payload.provider_key,
             adapter_type=payload.adapter_type,
             display_name=payload.display_name.strip(),
-            endpoint_url=payload.endpoint_url.strip() if payload.endpoint_url else None,
+            endpoint_url=endpoint_cleaned,
             auth_mode=payload.auth_mode,
             secret_env_var=env_name or None,
             is_enabled=payload.is_enabled,
@@ -145,7 +161,7 @@ def upsert_integration_connection(
         conn = existing
         conn.adapter_type = payload.adapter_type
         conn.display_name = payload.display_name.strip()
-        conn.endpoint_url = payload.endpoint_url.strip() if payload.endpoint_url else None
+        conn.endpoint_url = endpoint_cleaned
         conn.auth_mode = payload.auth_mode
         conn.secret_env_var = env_name or None
         conn.is_enabled = payload.is_enabled
@@ -220,6 +236,19 @@ def check_or_sync_integration(
                 "detail": (f"Required secret env var '{env_name or 'UNSET'}' is not configured."),
             }
         headers["Authorization"] = f"Bearer {secret}"
+
+    if transport is None:
+        try:
+            validate_external_http_url(
+                conn.endpoint_url,
+                require_https=(get_settings().app_env == "production"),
+            )
+        except ValueError as exc:
+            raise AppError(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "UNSAFE_EXTERNAL_URL",
+                str(exc),
+            ) from exc
 
     adapter = ResilientHttpAdapter(
         provider_key=provider_key,

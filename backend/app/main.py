@@ -4,10 +4,12 @@ import uuid
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
+from app.core.metrics import ops_metrics
 from app.core.rate_limit import get_client_ip
 from app.modules.assessments.router import router as assessments_router
 from app.modules.audit.router import router as audit_router
@@ -43,12 +45,16 @@ def create_app() -> FastAPI:
         openapi_url=f"{settings.api_prefix}/openapi.json",
     )
 
+    hosts = settings.allowed_host_list
+    if hosts and "*" not in hosts:
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "X-CSRF-Token"],
+        allow_headers=["Content-Type", "X-CSRF-Token", "X-Tenant-Key"],
     )
 
     _access_logger = logging.getLogger("rolebridge.access")
@@ -59,6 +65,7 @@ def create_app() -> FastAPI:
         t0 = time.perf_counter()
         response = await call_next(request)
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        ops_metrics.record_request(status_code=response.status_code, latency_ms=latency_ms)
 
         response.headers["X-Request-ID"] = request.state.request_id
         response.headers["X-Content-Type-Options"] = "nosniff"

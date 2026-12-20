@@ -10,6 +10,7 @@ import httpx
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.network import validate_external_http_url
 from app.models.mlops import ModelInvocationLog
 from app.modules.workflows.governance import (
     DeterministicWorkflowReasoner,
@@ -64,6 +65,11 @@ class HttpJsonReasonerProvider:
     ) -> StructuredReasonerOutput:
         if not self.endpoint_url:
             raise RuntimeError("External LLM endpoint URL is not configured.")
+        validate_external_http_url(
+            self.endpoint_url,
+            require_https=(get_settings().app_env == "production" and self.transport is None),
+            allow_private=(self.transport is not None),
+        )
         api_key = os.environ.get(self.api_key_env, "").strip() if self.api_key_env else ""
         if not api_key and self.transport is None:
             raise RuntimeError(

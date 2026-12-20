@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.core.storage import LocalPrivateStorage, StorageBackend, StorageError
+from app.core.storage import StorageBackend, StorageError, create_private_storage
 from app.models.identity import Candidate, RoleName
 from app.models.jobs import JobVersion
 from app.models.voice import (
@@ -44,8 +44,9 @@ from app.schemas.voice import (
 
 
 def get_audio_storage() -> StorageBackend:
-    return LocalPrivateStorage(
-        get_settings().audio_storage_root,
+    return create_private_storage(
+        kind="audio",
+        local_root=get_settings().audio_storage_root,
         allowed_extensions=ALLOWED_AUDIO_EXTENSIONS,
     )
 

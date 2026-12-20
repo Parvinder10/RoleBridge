@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import AuthContext, require_roles
 from app.core.errors import AppError
+from app.core.rate_limit import enforce_rate_limit
 from app.models.identity import RoleName
 from app.models.mlops import AiHumanFeedback
 from app.modules.mlops.datasets import create_eval_dataset, ensure_default_eval_datasets
@@ -115,6 +116,7 @@ def run_evaluation(
     auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
+    _rl: None = Depends(enforce_rate_limit("ai_ops")),
     db: Session = Depends(get_db),
 ) -> AiEvaluationRunOut:
     return execute_evaluation_run(
@@ -145,6 +147,7 @@ def probe_provider(
     auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
+    _rl: None = Depends(enforce_rate_limit("ai_ops")),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     return probe_model_provider(

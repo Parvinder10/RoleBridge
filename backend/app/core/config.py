@@ -80,13 +80,23 @@ class Settings(BaseSettings):
     db_pool_recycle: int = Field(default=1800, ge=60, le=86400)
     db_statement_timeout_ms: int = Field(default=15000, ge=100, le=120000)
 
-    # Reverse proxy & rate limiting (single-process in-memory limiter)
+    # Private storage backend ("local" for local dev / mounted disk; "supabase" for cloud)
+    storage_backend: Literal["local", "supabase"] = "local"
+    allow_local_ephemeral_storage: bool = False
+    supabase_url: str = ""
+    supabase_storage_bucket: str = "rolebridge-private"
+    supabase_service_role_key_env: str = "SUPABASE_SERVICE_ROLE_KEY"
+
+    # Reverse proxy, trusted hosts & rate limiting (single-process in-memory limiter)
     trusted_proxy_ips: str = ""
+    allowed_hosts: str = "*"
     rate_limit_enabled: bool = True
     rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
     rate_limit_auth_max: int = Field(default=20, ge=1, le=1000)
     rate_limit_upload_max: int = Field(default=25, ge=1, le=1000)
     rate_limit_search_max: int = Field(default=60, ge=1, le=5000)
+    rate_limit_webhook_max: int = Field(default=120, ge=1, le=5000)
+    rate_limit_ai_max: int = Field(default=30, ge=1, le=1000)
     login_max_failures: int = Field(default=5, ge=1, le=100)
     login_lockout_seconds: int = Field(default=300, ge=1, le=86400)
 
@@ -95,18 +105,49 @@ class Settings(BaseSettings):
         return {ip.strip() for ip in self.trusted_proxy_ips.split(",") if ip.strip()}
 
     @property
+    def allowed_host_list(self) -> list[str]:
+        return [h.strip() for h in self.allowed_hosts.split(",") if h.strip()]
+
+    @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
     @model_validator(mode="after")
     def validate_production_safety(self) -> "Settings":
         if self.app_env == "production":
-            if self.app_secret_key.startswith("dev-only-"):
+            if self.app_secret_key.startswith(("dev-only-", "change_me")):
                 raise ValueError("APP_SECRET_KEY must be overridden in production.")
             if not self.cookie_secure:
                 raise ValueError("COOKIE_SECURE must be true in production.")
-            if "*" in self.cors_origin_list:
-                raise ValueError("CORS_ORIGINS cannot contain '*' in production.")
+            origins = self.cors_origin_list
+            if not origins or "*" in origins:
+                raise ValueError("CORS_ORIGINS must specify explicit origin(s) in production.")
+            if any(not o.startswith("https://") for o in origins):
+                raise ValueError("CORS_ORIGINS must use https:// in production.")
+            hosts = self.allowed_host_list
+            if not hosts or "*" in hosts:
+                raise ValueError("ALLOWED_HOSTS must not contain '*' in production.")
+            if (
+                self.database_url.startswith("sqlite")
+                or "change_me_in_local_env" in self.database_url
+            ):
+                raise ValueError(
+                    "Production DATABASE_URL must point to PostgreSQL without defaults."
+                )
+            if self.storage_backend == "local" and not self.allow_local_ephemeral_storage:
+                raise ValueError(
+                    "Local ephemeral storage is disabled in production; set "
+                    "STORAGE_BACKEND=supabase or mount a persistent disk with "
+                    "ALLOW_LOCAL_EPHEMERAL_STORAGE=true."
+                )
+            if self.storage_backend == "supabase" and (
+                not self.supabase_url.strip().startswith("https://")
+                or not self.supabase_storage_bucket.strip()
+            ):
+                raise ValueError(
+                    "STORAGE_BACKEND=supabase requires https:// SUPABASE_URL and "
+                    "SUPABASE_STORAGE_BUCKET."
+                )
         return self
 
 

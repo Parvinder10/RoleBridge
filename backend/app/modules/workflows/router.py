@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import AuthContext, require_roles
+from app.core.rate_limit import enforce_rate_limit
 from app.models.identity import RoleName
 from app.models.workflows import McpToolInvocation
 from app.modules.mcp_server.tools import list_tool_descriptors
@@ -53,6 +54,7 @@ def create_new_workflow(
     auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
+    _rl: None = Depends(enforce_rate_limit("ai_ops")),
     db: Session = Depends(get_db),
 ) -> TalentWorkflowOut:
     return create_workflow(
@@ -103,6 +105,7 @@ def run_workflow_sync(
     auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
+    _rl: None = Depends(enforce_rate_limit("ai_ops")),
     db: Session = Depends(get_db),
 ) -> TalentWorkflowOut:
     if async_mode:

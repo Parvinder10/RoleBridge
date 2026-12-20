@@ -146,6 +146,8 @@ def enforce_rate_limit(bucket: str):
             "auth": settings.rate_limit_auth_max,
             "upload": settings.rate_limit_upload_max,
             "search": settings.rate_limit_search_max,
+            "webhook": settings.rate_limit_webhook_max,
+            "ai_ops": settings.rate_limit_ai_max,
         }
         max_req = limits.get(bucket, settings.rate_limit_search_max)
         client_ip = get_client_ip(request)

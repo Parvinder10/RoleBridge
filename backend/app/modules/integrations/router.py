@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import AuthContext, require_roles
 from app.core.errors import AppError
+from app.core.rate_limit import enforce_rate_limit
 from app.models.identity import RoleName
 from app.models.integrations import DataContract, IntegrationConnection, WebhookDelivery
 from app.modules.integrations.contracts import (
@@ -167,6 +168,7 @@ async def receive_webhook(
     x_rolebridge_signature: str | None = Header(default=None),
     x_rolebridge_timestamp: str | None = Header(default=None),
     x_rolebridge_delivery_id: str | None = Header(default=None),
+    _rl: None = Depends(enforce_rate_limit("webhook")),
     db: Session = Depends(get_db),
 ) -> WebhookDeliveryOut:
     raw_body = await request.body()

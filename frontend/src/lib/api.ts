@@ -1169,3 +1169,202 @@ export async function getSkillDemandAnalytics(): Promise<{
 }> {
   return apiFetch("/talent-graph/analytics/skill-demand");
 }
+
+export type ContractEntityType =
+  | "candidate"
+  | "job"
+  | "application"
+  | "skill"
+  | "credential"
+  | "evidence";
+
+export interface ContractFieldSpec {
+  field_type: "string" | "number" | "integer" | "boolean" | "array" | "date" | "uuid";
+  required: boolean;
+  nullable: boolean;
+  unique: boolean;
+  allowed_values?: string[] | null;
+  min_value?: number | null;
+  max_value?: number | null;
+}
+
+export interface DataContractItem {
+  id: string;
+  tenant_key: string;
+  entity_type: string;
+  version: number;
+  compatibility_mode: string;
+  status: string;
+  schema_json: { fields?: Record<string, ContractFieldSpec> };
+  description: string | null;
+  created_at: string;
+}
+
+export interface ContractCompatibilityResult {
+  compatible: boolean;
+  breaking_changes: string[];
+  non_breaking_changes: string[];
+}
+
+export interface ContractValidationResult {
+  entity_type: string;
+  contract_version: number;
+  valid_count: number;
+  invalid_count: number;
+  issues: Array<{
+    row_index: number;
+    field: string;
+    code: string;
+    message: string;
+  }>;
+}
+
+export interface DataLineageEventItem {
+  id: string;
+  tenant_key: string;
+  source_type: string;
+  source_id: string;
+  source_row_ref: string | null;
+  transformation_stage: string;
+  target_type: string;
+  target_id: string;
+  contract_entity: string | null;
+  contract_version: number | null;
+  status: string;
+  metadata_json: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface IntegrationObservabilityMetrics {
+  tenant_key: string;
+  total_imports: number;
+  active_talent_records: number;
+  lineage_events_count: number;
+}
+
+export interface IntegrationConnectionItem {
+  id: string;
+  tenant_key: string;
+  provider_key: string;
+  adapter_type: string;
+  display_name: string;
+  endpoint_url: string | null;
+  auth_mode: string;
+  secret_configured: boolean;
+  secret_env_var: string | null;
+  is_enabled: boolean;
+  config_json: Record<string, unknown>;
+  last_status: string;
+  last_checked_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WebhookDeliveryItem {
+  id: string;
+  tenant_key: string;
+  provider_key: string;
+  delivery_id: string;
+  event_type: string;
+  signature_valid: boolean;
+  status: string;
+  payload_sha256: string;
+  records_affected: number;
+  error_message: string | null;
+  received_at: string;
+}
+
+export async function listDataContracts(): Promise<DataContractItem[]> {
+  return apiFetch<DataContractItem[]>("/integrations/contracts");
+}
+
+export async function checkContractCompatibility(payload: {
+  entity_type: ContractEntityType;
+  compatibility_mode: "BACKWARD" | "STRICT";
+  description?: string | null;
+  fields: Record<string, ContractFieldSpec>;
+}): Promise<ContractCompatibilityResult> {
+  return apiFetch<ContractCompatibilityResult>("/integrations/contracts/compatibility", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function publishContractVersion(payload: {
+  entity_type: ContractEntityType;
+  compatibility_mode: "BACKWARD" | "STRICT";
+  description?: string | null;
+  fields: Record<string, ContractFieldSpec>;
+}): Promise<DataContractItem> {
+  return apiFetch<DataContractItem>("/integrations/contracts", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function validateRecordsAgainstContract(payload: {
+  entity_type: ContractEntityType;
+  version?: number | null;
+  records: Array<Record<string, unknown>>;
+}): Promise<ContractValidationResult> {
+  return apiFetch<ContractValidationResult>("/integrations/contracts/validate", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listDataLineage(params?: {
+  source_id?: string;
+  target_id?: string;
+  limit?: number;
+}): Promise<DataLineageEventItem[]> {
+  const qs = new URLSearchParams();
+  if (params?.source_id) qs.set("source_id", params.source_id);
+  if (params?.target_id) qs.set("target_id", params.target_id);
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiFetch<DataLineageEventItem[]>(`/integrations/lineage${suffix}`);
+}
+
+export async function getIntegrationObservabilityMetrics(): Promise<IntegrationObservabilityMetrics> {
+  return apiFetch<IntegrationObservabilityMetrics>("/integrations/metrics");
+}
+
+export async function listIntegrationConnections(): Promise<IntegrationConnectionItem[]> {
+  return apiFetch<IntegrationConnectionItem[]>("/integrations/connections");
+}
+
+export async function upsertIntegrationConnection(payload: {
+  provider_key: string;
+  adapter_type: "ats_rest" | "webhook_inbound" | "webhook_outbound" | "storage" | "registry";
+  display_name: string;
+  endpoint_url?: string | null;
+  auth_mode: "hmac_webhook" | "bearer_env" | "api_key_env" | "none";
+  secret_env_var?: string | null;
+  is_enabled: boolean;
+  config_json?: Record<string, unknown>;
+}): Promise<IntegrationConnectionItem> {
+  return apiFetch<IntegrationConnectionItem>("/integrations/connections", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function syncIntegrationConnection(
+  providerKey: string
+): Promise<Record<string, unknown>> {
+  return apiFetch<Record<string, unknown>>(
+    `/integrations/connections/${encodeURIComponent(providerKey)}/sync`,
+    { method: "POST" }
+  );
+}
+
+export async function deleteIntegrationConnection(providerKey: string): Promise<void> {
+  return apiFetch<void>(`/integrations/connections/${encodeURIComponent(providerKey)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function listWebhookDeliveries(limit = 50): Promise<WebhookDeliveryItem[]> {
+  return apiFetch<WebhookDeliveryItem[]>(`/integrations/webhooks/deliveries?limit=${limit}`);
+}

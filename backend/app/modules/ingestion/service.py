@@ -235,6 +235,19 @@ def validate_import_dataset(
     alias_lookup = build_skill_alias_lookup(db)
     stored_path = storage.resolve_path(imp.storage_key)
 
+    from app.modules.integrations.contracts import (
+        resolve_contract_fields,
+        validate_record_against_fields,
+    )
+
+    _, contract_fields = resolve_contract_fields(
+        db,
+        entity_type="candidate",
+        version=config.contract_version,
+        schema_overrides=config.schema_overrides,
+        tenant_key=imp.tenant_key,
+    )
+
     seen_keys: set[str] = set()
     valid_count = 0
     invalid_count = 0
@@ -260,6 +273,16 @@ def validate_import_dataset(
                 alias_lookup=alias_lookup,
                 source_type="bulk_import_validation",
             )
+            if not etled.errors:
+                contract_view = {
+                    **etled.payload,
+                    "skills": etled.payload.get("skills_json"),
+                }
+                c_issues = validate_record_against_fields(
+                    contract_view, fields_spec=contract_fields, row_index=row_num
+                )
+                for ci in c_issues:
+                    etled.errors.append({"field": ci.field, "code": ci.code, "message": ci.message})
             if etled.errors:
                 invalid_count += 1
                 if len(sample_errors) < 20:
@@ -468,6 +491,21 @@ def execute_import_job(
     batch_size = int(cfg.get("batch_size") or get_settings().data_import_batch_size)
     critical_ratio = float(cfg.get("critical_error_ratio") or 0.5)
     sync_graph = bool(cfg.get("sync_talent_graph", True))
+    contract_ver_req = cfg.get("contract_version")
+    schema_overrides = cfg.get("schema_overrides")
+
+    from app.modules.integrations.contracts import (
+        resolve_contract_fields,
+        validate_record_against_fields,
+    )
+
+    resolved_contract_ver, contract_fields = resolve_contract_fields(
+        db,
+        entity_type="candidate",
+        version=int(contract_ver_req) if contract_ver_req is not None else None,
+        schema_overrides=schema_overrides if isinstance(schema_overrides, dict) else None,
+        tenant_key=imp.tenant_key,
+    )
 
     mapped_targets = set(mapping.values())
     if "full_name" not in mapped_targets and "full_name" not in (imp.headers_json or []):
@@ -582,6 +620,16 @@ def execute_import_job(
                 import_id=str(imp.id),
                 row_number=row_num,
             )
+            if not etled.errors:
+                contract_view = {
+                    **etled.payload,
+                    "skills": etled.payload.get("skills_json"),
+                }
+                c_issues = validate_record_against_fields(
+                    contract_view, fields_spec=contract_fields, row_index=row_num
+                )
+                for ci in c_issues:
+                    etled.errors.append({"field": ci.field, "code": ci.code, "message": ci.message})
             if etled.errors:
                 failed_cnt += 1
                 err_batch.append(
@@ -685,6 +733,29 @@ def execute_import_job(
             )
 
     duration_ms = max(0, int((time.perf_counter() - t0) * 1000))
+    from app.modules.integrations.service import record_lineage_event
+
+    record_lineage_event(
+        db,
+        tenant_key=imp.tenant_key,
+        source_type="data_import",
+        source_id=str(imp.id),
+        transformation_stage="NORMALIZED",
+        target_type="etl_pipeline_run",
+        target_id=str(imp.id),
+        contract_entity="candidate",
+        contract_version=resolved_contract_ver,
+        status_val="FAILED" if imp.status == "FAILED" else "SUCCEEDED",
+        metadata={
+            "raw_count": raw_cnt,
+            "validated_count": val_cnt,
+            "normalized_count": norm_cnt,
+            "failed_rows": failed_cnt,
+            "duplicate_count": dup_cnt,
+            "graph_edges_synced": graph_edges_synced,
+            "schema_overrides_applied": bool(schema_overrides),
+        },
+    )
     db.add(
         EtlPipelineRun(
             id=uuid.uuid4(),

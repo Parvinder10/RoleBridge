@@ -330,4 +330,41 @@ test.describe("RoleBridge E2E", () => {
     await expect(page.getByText(/COMPLETED/i).first()).toBeVisible();
     await expect(page.getByText(/Structured Interview Plan/i)).toBeVisible();
   });
+
+  test("recruiter manages data contracts, lineage observability, and integration connectors", async ({
+    page,
+  }) => {
+    await page.goto("/login");
+    await page.getByLabel("Email").fill(RECRUITER_EMAIL);
+    await page.getByLabel("Password").fill(RECRUITER_PASSWORD);
+    await page.getByRole("button", { name: /Sign in/i }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    await page.getByRole("link", { name: "Data Workspace", exact: true }).click();
+    await expect(page).toHaveURL(/\/data-workspace$/);
+
+    // Data Contracts tab: view contracts, validate JSON, and detect breaking evolution
+    await page.getByRole("button", { name: "Data Contracts", exact: true }).click();
+    await expect(page.getByText("Versioned Entity Data Contracts")).toBeVisible();
+    await expect(page.getByText("candidate v1")).toBeVisible();
+
+    await page.getByRole("button", { name: "Validate JSON Against Contract" }).click();
+    await expect(page.getByText(/candidate v1: 1 valid, 0 invalid/i)).toBeVisible();
+
+    await page.getByLabel(/Required \(Breaking under BACKWARD\)/i).check();
+    await page.getByRole("button", { name: "Check Compatibility" }).click();
+    await expect(page.getByText(/Incompatible \(Breaking Change Detected\)/i)).toBeVisible();
+
+    // Lineage & Quality tab
+    await page.getByRole("button", { name: "Lineage & Quality", exact: true }).click();
+    await expect(page.getByText("End-to-End Pipeline Lineage Events")).toBeVisible();
+    await expect(page.getByText("Total Import Runs")).toBeVisible();
+
+    // Integrations & Webhooks tab
+    await page.getByRole("button", { name: "Integrations & Webhooks", exact: true }).click();
+    await expect(page.getByText(/Configure Integration Connection/i)).toBeVisible();
+    await page.getByRole("button", { name: "Save Connection" }).click();
+    await expect(page.getByText(/Saved integration connection 'greenhouse_ats'/i)).toBeVisible();
+    await expect(page.getByText(/Greenhouse ATS Webhook \(greenhouse_ats/i)).toBeVisible();
+  });
 });

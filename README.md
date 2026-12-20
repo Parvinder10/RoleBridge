@@ -40,6 +40,9 @@ The following capabilities are implemented and verified in the repository:
 - **Universal File Ingestion & 100,000-Row ETL Pipeline:** Supports streaming upload, structure preview, column mapping, validation, duplicate/conflict detection, cancellation, rejection reports, and failed-row retry across **CSV, TSV, XLSX, XLS, JSON, JSONL/NDJSON, PDF, and DOCX** (`openpyxl`, `xlrd`, plus existing `pypdf`/`python-docx` extraction), using chunked bulk PostgreSQL operations capable of importing 100,000 tabular rows with bounded memory.
 - **Manual Data Editing Workspace & Streaming Exports:** Provides a server-side paginated spreadsheet workspace (`/data-workspace`, up to 100,000 rows without client-side full dataset loading) with search, sorting, filtering, column visibility, inline cell editing, optimistic concurrency (`version` -> `409` on conflict), copy/paste import, bulk updates, find & replace, confirmation-gated bulk delete, and background exports (`CSV`, `XLSX`, `JSON`, `JSONL`) enforcing role-based sensitive-field controls.
 - **PostgreSQL Talent Graph & Data Intelligence:** Models provenance-tagged relationships (`VERIFIED`, `EXPLICITLY_PROVIDED`, `EXTRACTED`, `INFERRED`) in `talent_graph_nodes` and `talent_graph_edges` across candidates, workspace records, skills, qualifications, experience, employers, projects, certifications, and job requirements (`/talent-graph`), powering explainable candidate-to-role matching, skill-gap analysis, related-skill discovery, and skill-demand analytics.
+- **Credential Verification & Consent Lifecycle:** Connects extracted resume evidence to structured `candidate_credentials` (`/credentials`) with candidate verification consent tracking, optimistic review locking, and append-only `credential_verification_events` history (`pending`, `evidence_received`, `under_review`, `verified`, `rejected`, `expired`, `unable_to_verify`).
+- **Persistent Agentic Talent Workflows & MCP Server:** Executes resumable, auditable multi-step recruitment pipelines (`/workflows`) pausing for human approval decisions before shortlisting/outreach, alongside a role-gated MCP server (`/api/v1/mcp/*`) logging `mcp_tool_invocations`.
+- **Versioned Data Contracts, Lineage Observability & Signed Integrations:** Manages schema-versioned contracts (`candidate`, `job`, `application`, `skill`, `credential`, `evidence`) with `BACKWARD`/`STRICT` compatibility checks, per-import `schema_overrides`, end-to-end `data_lineage_events`, reusable retry/pagination adapters (`ResilientHttpAdapter`) using environment-variable secret references only, and HMAC-SHA256 signed inbound webhooks with 300-second replay protection and delivery idempotency (`/data-workspace` Contracts, Lineage & Integrations tabs).
 - **Automated Backend, Frontend & Playwright Testing:** Automated unit, integration, contract, lint, typecheck, production build, and browser end-to-end tests.
 
 ---
@@ -161,7 +164,7 @@ npm run build
 npm run test:e2e
 ```
 
-- **CI Verification Note:** Earlier verified GitHub Actions run [`50664843370`](https://github.com/Parvinder10/RoleBridge/actions/runs/50664843370) (`backend` PG16, `frontend`, `e2e`) passed prior to the universal ingestion, 100k workspace, ETL, and Talent Graph additions; local verification of the new additions ran against SQLite/`TestClient` while PG16 + Docker Compose CI verification awaits push authorization.
+- **CI Verification Note:** Verified GitHub Actions run [`50681450255`](https://github.com/Parvinder10/RoleBridge/actions/runs/50681450255) (commit `2468b98`) passed all three jobs (`backend` PG16 + `pgvector`, `frontend`, `e2e`) prior to the Data Contracts, Lineage & Integrations additions; local verification of the new additions ran against SQLite/`TestClient` while PG16 + Docker Compose CI verification runs upon push.
 
 > **Note:** CI verification confirms automated test execution in GitHub Actions only; it does **not** mean production deployment.
 
@@ -177,6 +180,7 @@ The following capabilities are **not yet implemented** or operate with documente
 - Work authorization attestation collection (if a job includes a `work_auth` requirement, it currently evaluates to `INSUFFICIENT_EVIDENCE` until explicit attestation collection is added).
 - Production malware scanning (relies on container/file-signature/macro/XXE structural checks rather than ClamAV daemon integration).
 - Cloud object storage (uses `LocalPrivateStorage` behind `StorageBackend`).
+- Live third-party ATS credentials (external integration connectors reference runtime environment variables and degrade safely to `UNCONFIGURED`/`MISSING_CREDENTIALS` when unset; automated tests exercise retry, rate-limit, and pagination logic with `httpx.MockTransport`).
 - Single-process in-memory rate limiter (`SlidingWindowRateLimiter`); multi-replica deployments require edge/reverse-proxy or shared rate-limit state.
 - Production deployment.
 

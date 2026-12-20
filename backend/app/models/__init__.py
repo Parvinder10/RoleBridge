@@ -19,6 +19,12 @@ from app.models.extraction import (
     ResumeExtraction,
 )
 from app.models.identity import Candidate, Role, User, UserRole, UserSession
+from app.models.integrations import (
+    DataContract,
+    DataLineageEvent,
+    IntegrationConnection,
+    WebhookDelivery,
+)
 from app.models.jobs import Job, JobRequirement, JobVersion, SkillTaxonomy
 from app.models.profiles import (
     CandidateProfileEntry,
@@ -55,10 +61,13 @@ __all__ = [
     "CandidateSearchDocument",
     "CandidateSkill",
     "CredentialVerificationEvent",
+    "DataContract",
     "DataExport",
     "DataImport",
     "DataImportRow",
+    "DataLineageEvent",
     "EtlPipelineRun",
+    "IntegrationConnection",
     "Job",
     "JobRequirement",
     "JobVersion",
@@ -79,6 +88,7 @@ __all__ = [
     "User",
     "UserRole",
     "UserSession",
+    "WebhookDelivery",
     "VoiceConsentRecord",
     "VoiceInterviewQuestion",
     "VoiceResponse",

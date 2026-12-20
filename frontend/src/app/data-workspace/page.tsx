@@ -6,30 +6,49 @@ import { NavBar } from "@/components/NavBar";
 import {
   API_BASE,
   ApiError,
+  ContractCompatibilityResult,
+  ContractEntityType,
+  ContractValidationResult,
+  DataContractItem,
   DataExportItem,
   DataImportItem,
   DataImportRowItem,
+  DataLineageEventItem,
   EtlAnalytics,
   ImportPreview,
+  IntegrationConnectionItem,
+  IntegrationObservabilityMetrics,
   TalentRecordItem,
   User,
+  WebhookDeliveryItem,
   apiFetch,
   bulkDeleteWorkspaceRecords,
   bulkUpdateWorkspaceRecords,
   cancelImportRun,
+  checkContractCompatibility,
   createWorkspaceRecord,
+  deleteIntegrationConnection,
   executeImportDataset,
   getEtlAnalytics,
+  getIntegrationObservabilityMetrics,
+  listDataContracts,
+  listDataLineage,
   listImportFailedRows,
   listImportHistory,
+  listIntegrationConnections,
+  listWebhookDeliveries,
   listWorkspaceExports,
   listWorkspaceRecords,
   pasteWorkspaceRows,
+  publishContractVersion,
   requestWorkspaceExport,
   retryImportFailures,
   switchImportSheet,
+  syncIntegrationConnection,
   uploadImportPreview,
+  upsertIntegrationConnection,
   validateImportDataset,
+  validateRecordsAgainstContract,
 } from "@/lib/api";
 
 const CANONICAL_TARGETS = [
@@ -49,7 +68,7 @@ const CANONICAL_TARGETS = [
   "record_status",
 ];
 
-type TabKey = "grid" | "import" | "etl";
+type TabKey = "grid" | "import" | "etl" | "contracts" | "lineage" | "integrations";
 
 export default function DataWorkspacePage() {
   const router = useRouter();
@@ -122,6 +141,41 @@ export default function DataWorkspacePage() {
 
   // ETL Analytics
   const [analytics, setAnalytics] = useState<EtlAnalytics | null>(null);
+
+  // Data Contracts
+  const [contracts, setContracts] = useState<DataContractItem[]>([]);
+  const [contractsLoading, setContractsLoading] = useState(false);
+  const [contractEntity, setContractEntity] = useState<ContractEntityType>("candidate");
+  const [contractSampleJson, setContractSampleJson] = useState<string>(
+    '[{"external_key": "cand-101", "full_name": "Jordan Lee", "years_experience": 5, "skills": ["Python", "PostgreSQL"]}]'
+  );
+  const [contractValidation, setContractValidation] = useState<ContractValidationResult | null>(null);
+  const [compatFieldName, setCompatFieldName] = useState("source_system");
+  const [compatFieldRequired, setCompatFieldRequired] = useState(false);
+  const [compatMode, setCompatMode] = useState<"BACKWARD" | "STRICT">("BACKWARD");
+  const [compatResult, setCompatResult] = useState<ContractCompatibilityResult | null>(null);
+
+  // Data Lineage & Observability
+  const [lineageEvents, setLineageEvents] = useState<DataLineageEventItem[]>([]);
+  const [lineageMetrics, setLineageMetrics] = useState<IntegrationObservabilityMetrics | null>(null);
+  const [lineageSourceFilter, setLineageSourceFilter] = useState("");
+  const [lineageLoading, setLineageLoading] = useState(false);
+
+  // External Integrations & Webhooks
+  const [connections, setConnections] = useState<IntegrationConnectionItem[]>([]);
+  const [webhookDeliveries, setWebhookDeliveries] = useState<WebhookDeliveryItem[]>([]);
+  const [integrationsLoading, setIntegrationsLoading] = useState(false);
+  const [connProviderKey, setConnProviderKey] = useState("greenhouse_ats");
+  const [connDisplayName, setConnDisplayName] = useState("Greenhouse ATS Webhook");
+  const [connAdapterType, setConnAdapterType] = useState<
+    "ats_rest" | "webhook_inbound" | "webhook_outbound" | "storage" | "registry"
+  >("webhook_inbound");
+  const [connAuthMode, setConnAuthMode] = useState<
+    "hmac_webhook" | "bearer_env" | "api_key_env" | "none"
+  >("hmac_webhook");
+  const [connEndpointUrl, setConnEndpointUrl] = useState("");
+  const [connSecretEnvVar, setConnSecretEnvVar] = useState("ROLEBRIDGE_GREENHOUSE_SECRET");
+  const [connEnabled, setConnEnabled] = useState(true);
 
   const loadGrid = useCallback(async () => {
     const page = await listWorkspaceRecords({
@@ -352,15 +406,43 @@ export default function DataWorkspacePage() {
               Universal dataset ingestion (up to 100,000 rows), spreadsheet-style editing with optimistic locking, ETL quality tracking, and background exports.
             </p>
           </div>
-          <div style={{ display: "flex", gap: "0.5rem" }}>
-            {(["grid", "import", "etl"] as TabKey[]).map((k) => (
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            {(["grid", "import", "etl", "contracts", "lineage", "integrations"] as TabKey[]).map((k) => (
               <button
                 key={k}
                 type="button"
                 onClick={() => {
                   setTab(k);
+                  setError(null);
                   if (k === "etl") {
                     void getEtlAnalytics().then(setAnalytics).catch(() => {});
+                  } else if (k === "contracts") {
+                    setContractsLoading(true);
+                    void listDataContracts()
+                      .then(setContracts)
+                      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load contracts."))
+                      .finally(() => setContractsLoading(false));
+                  } else if (k === "lineage") {
+                    setLineageLoading(true);
+                    void Promise.all([
+                      listDataLineage({ source_id: lineageSourceFilter.trim() || undefined }),
+                      getIntegrationObservabilityMetrics(),
+                    ])
+                      .then(([evs, met]) => {
+                        setLineageEvents(evs);
+                        setLineageMetrics(met);
+                      })
+                      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load lineage."))
+                      .finally(() => setLineageLoading(false));
+                  } else if (k === "integrations") {
+                    setIntegrationsLoading(true);
+                    void Promise.all([listIntegrationConnections(), listWebhookDeliveries()])
+                      .then(([conns, dlvs]) => {
+                        setConnections(conns);
+                        setWebhookDeliveries(dlvs);
+                      })
+                      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load integrations."))
+                      .finally(() => setIntegrationsLoading(false));
                   }
                 }}
                 style={{
@@ -377,7 +459,13 @@ export default function DataWorkspacePage() {
                   ? `Workspace Grid (${total.toLocaleString()})`
                   : k === "import"
                     ? "Import Wizard & History"
-                    : "ETL Analytics"}
+                    : k === "etl"
+                      ? "ETL Analytics"
+                      : k === "contracts"
+                        ? "Data Contracts"
+                        : k === "lineage"
+                          ? "Lineage & Quality"
+                          : "Integrations & Webhooks"}
               </button>
             ))}
           </div>
@@ -865,6 +953,431 @@ export default function DataWorkspacePage() {
               <div style={{ fontSize: "0.78rem", color: "#CBD5E1" }}>Nodes: {analytics.talent_graph_nodes.toLocaleString()} • Search Docs: {analytics.search_documents_count}</div>
             </div>
           </section>
+        )}
+
+        {tab === "contracts" && (
+          <div style={{ display: "grid", gap: "1rem" }}>
+            <section style={{ background: "#111C2C", border: "1px solid #1B2A41", padding: "1rem", borderRadius: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.65rem" }}>
+                <h2 style={{ fontSize: "1.05rem", fontWeight: 600 }}>Versioned Entity Data Contracts</h2>
+                {contractsLoading && <span style={{ color: "#93C5FD", fontSize: "0.82rem" }}>Loading contracts...</span>}
+              </div>
+              {contracts.length === 0 && !contractsLoading ? (
+                <p style={{ color: "#94A3B8", fontSize: "0.86rem" }}>No data contracts available.</p>
+              ) : (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "0.7rem" }}>
+                  {contracts.map((c) => {
+                    const fieldNames = Object.keys(c.schema_json?.fields || {});
+                    return (
+                      <div key={c.id} style={{ background: "#0B1220", border: "1px solid #1E293B", padding: "0.75rem", borderRadius: 6, fontSize: "0.83rem" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+                          <strong style={{ color: "#F8FAFC", textTransform: "uppercase" }}>{c.entity_type} v{c.version}</strong>
+                          <span style={{ color: "#93C5FD" }}>{c.compatibility_mode} · {c.status}</span>
+                        </div>
+                        <p style={{ color: "#94A3B8", marginBottom: 4 }}>{c.description || "Canonical schema contract"}</p>
+                        <div style={{ color: "#CBD5E1", fontSize: "0.78rem" }}>
+                          Fields ({fieldNames.length}): {fieldNames.join(", ")}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            <section style={{ background: "#111C2C", border: "1px solid #1B2A41", padding: "1rem", borderRadius: 8 }}>
+              <h2 style={{ fontSize: "1.05rem", fontWeight: 600, marginBottom: "0.6rem" }}>Contract Compatibility Check & Record Validator</h2>
+              <div style={{ display: "grid", gap: "0.75rem" }}>
+                <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", alignItems: "center" }}>
+                  <select
+                    aria-label="Contract Entity Type"
+                    value={contractEntity}
+                    onChange={(e) => setContractEntity(e.target.value as ContractEntityType)}
+                    style={{ background: "#0B1220", color: "#F8FAFC", border: "1px solid #334155", borderRadius: 6, padding: "0.45rem 0.6rem" }}
+                  >
+                    {(["candidate", "job", "application", "skill", "credential", "evidence"] as ContractEntityType[]).map((et) => (
+                      <option key={et} value={et}>{et}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setError(null);
+                      setNotice(null);
+                      try {
+                        const parsed = JSON.parse(contractSampleJson);
+                        const records = Array.isArray(parsed) ? parsed : [parsed];
+                        const res = await validateRecordsAgainstContract({ entity_type: contractEntity, records });
+                        setContractValidation(res);
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "Invalid JSON payload or validation failed.");
+                      }
+                    }}
+                    style={{ padding: "0.45rem 0.9rem", background: "#2563EB", color: "#FFFFFF", border: "none", borderRadius: 6, cursor: "pointer", fontSize: "0.86rem" }}
+                  >
+                    Validate JSON Against Contract
+                  </button>
+                </div>
+                <textarea
+                  aria-label="Contract Sample Records JSON"
+                  rows={3}
+                  value={contractSampleJson}
+                  onChange={(e) => setContractSampleJson(e.target.value)}
+                  style={{ width: "100%", background: "#0B1220", color: "#E2E8F0", border: "1px solid #334155", borderRadius: 6, padding: "0.55rem", fontFamily: "monospace", fontSize: "0.82rem" }}
+                />
+                {contractValidation && (
+                  <div style={{ background: "#0B1220", border: "1px solid #1E293B", padding: "0.65rem", borderRadius: 6, fontSize: "0.83rem" }}>
+                    <strong>
+                      {contractValidation.entity_type} v{contractValidation.contract_version}: {contractValidation.valid_count} valid, {contractValidation.invalid_count} invalid
+                    </strong>
+                    {contractValidation.issues.map((iss, idx) => (
+                      <div key={idx} style={{ color: "#FCA5A5", marginTop: 4 }}>
+                        Row {iss.row_index} · {iss.field} [{iss.code}]: {iss.message}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div style={{ borderTop: "1px solid #1E293B", paddingTop: "0.75rem", display: "flex", gap: "0.6rem", flexWrap: "wrap", alignItems: "center" }}>
+                  <input
+                    aria-label="New Contract Field Name"
+                    value={compatFieldName}
+                    onChange={(e) => setCompatFieldName(e.target.value)}
+                    placeholder="New field name"
+                    style={{ background: "#0B1220", color: "#F8FAFC", border: "1px solid #334155", borderRadius: 6, padding: "0.42rem 0.6rem" }}
+                  />
+                  <label style={{ fontSize: "0.83rem", color: "#CBD5E1", display: "flex", alignItems: "center", gap: 4 }}>
+                    <input type="checkbox" checked={compatFieldRequired} onChange={(e) => setCompatFieldRequired(e.target.checked)} />
+                    Required (Breaking under BACKWARD)
+                  </label>
+                  <select
+                    aria-label="Compatibility Mode"
+                    value={compatMode}
+                    onChange={(e) => setCompatMode(e.target.value as "BACKWARD" | "STRICT")}
+                    style={{ background: "#0B1220", color: "#F8FAFC", border: "1px solid #334155", borderRadius: 6, padding: "0.42rem 0.6rem" }}
+                  >
+                    <option value="BACKWARD">BACKWARD</option>
+                    <option value="STRICT">STRICT</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setError(null);
+                      const latest = contracts.filter((c) => c.entity_type === contractEntity).sort((a, b) => b.version - a.version)[0];
+                      const baseFields = { ...(latest?.schema_json?.fields || {}) };
+                      if (compatFieldName.trim()) {
+                        baseFields[compatFieldName.trim()] = {
+                          field_type: "string",
+                          required: compatFieldRequired,
+                          nullable: !compatFieldRequired,
+                          unique: false,
+                        };
+                      }
+                      try {
+                        const res = await checkContractCompatibility({
+                          entity_type: contractEntity,
+                          compatibility_mode: compatMode,
+                          fields: baseFields,
+                        });
+                        setCompatResult(res);
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "Compatibility check failed.");
+                      }
+                    }}
+                    style={{ padding: "0.45rem 0.85rem", background: "#1E293B", color: "#E2E8F0", border: "1px solid #334155", borderRadius: 6, cursor: "pointer", fontSize: "0.84rem" }}
+                  >
+                    Check Compatibility
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setError(null);
+                      setNotice(null);
+                      const latest = contracts.filter((c) => c.entity_type === contractEntity).sort((a, b) => b.version - a.version)[0];
+                      const baseFields = { ...(latest?.schema_json?.fields || {}) };
+                      if (compatFieldName.trim()) {
+                        baseFields[compatFieldName.trim()] = {
+                          field_type: "string",
+                          required: compatFieldRequired,
+                          nullable: !compatFieldRequired,
+                          unique: false,
+                        };
+                      }
+                      try {
+                        const created = await publishContractVersion({
+                          entity_type: contractEntity,
+                          compatibility_mode: compatMode,
+                          description: `Added field '${compatFieldName.trim()}'`,
+                          fields: baseFields,
+                        });
+                        setNotice(`Published ${created.entity_type} contract v${created.version}.`);
+                        setContracts(await listDataContracts());
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "Contract publish rejected.");
+                      }
+                    }}
+                    style={{ padding: "0.45rem 0.85rem", background: "#0F766E", color: "#FFFFFF", border: "none", borderRadius: 6, cursor: "pointer", fontSize: "0.84rem" }}
+                  >
+                    Publish Contract Version
+                  </button>
+                </div>
+                {compatResult && (
+                  <div style={{ background: "#0B1220", border: "1px solid #1E293B", padding: "0.65rem", borderRadius: 6, fontSize: "0.83rem" }}>
+                    <strong style={{ color: compatResult.compatible ? "#86EFAC" : "#FCA5A5" }}>
+                      {compatResult.compatible ? "Compatible evolution" : "Incompatible (Breaking Change Detected)"}
+                    </strong>
+                    {compatResult.breaking_changes.map((b, i) => (
+                      <div key={i} style={{ color: "#FCA5A5", marginTop: 3 }}>Breaking: {b}</div>
+                    ))}
+                    {compatResult.non_breaking_changes.map((nb, i) => (
+                      <div key={i} style={{ color: "#86EFAC", marginTop: 3 }}>Non-breaking: {nb}</div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {tab === "lineage" && (
+          <div style={{ display: "grid", gap: "1rem" }}>
+            {lineageMetrics && (
+              <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "0.85rem" }}>
+                <div style={{ background: "#111C2C", border: "1px solid #1B2A41", padding: "0.9rem", borderRadius: 8 }}>
+                  <div style={{ color: "#94A3B8", fontSize: "0.8rem" }}>Total Import Runs</div>
+                  <div style={{ fontSize: "1.35rem", fontWeight: 700 }}>{lineageMetrics.total_imports.toLocaleString()}</div>
+                </div>
+                <div style={{ background: "#111C2C", border: "1px solid #1B2A41", padding: "0.9rem", borderRadius: 8 }}>
+                  <div style={{ color: "#94A3B8", fontSize: "0.8rem" }}>Active Talent Records</div>
+                  <div style={{ fontSize: "1.35rem", fontWeight: 700 }}>{lineageMetrics.active_talent_records.toLocaleString()}</div>
+                </div>
+                <div style={{ background: "#111C2C", border: "1px solid #1B2A41", padding: "0.9rem", borderRadius: 8 }}>
+                  <div style={{ color: "#94A3B8", fontSize: "0.8rem" }}>Lineage Audit Events</div>
+                  <div style={{ fontSize: "1.35rem", fontWeight: 700 }}>{lineageMetrics.lineage_events_count.toLocaleString()}</div>
+                </div>
+              </section>
+            )}
+            <section style={{ background: "#111C2C", border: "1px solid #1B2A41", padding: "1rem", borderRadius: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.75rem" }}>
+                <h2 style={{ fontSize: "1.05rem", fontWeight: 600 }}>End-to-End Pipeline Lineage Events</h2>
+                <div style={{ display: "flex", gap: "0.5rem" }}>
+                  <input
+                    aria-label="Filter Lineage Source ID"
+                    value={lineageSourceFilter}
+                    onChange={(e) => setLineageSourceFilter(e.target.value)}
+                    placeholder="Filter by source_id..."
+                    style={{ background: "#0B1220", color: "#F8FAFC", border: "1px solid #334155", borderRadius: 6, padding: "0.35rem 0.6rem", fontSize: "0.84rem" }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLineageLoading(true);
+                      void listDataLineage({ source_id: lineageSourceFilter.trim() || undefined })
+                        .then(setLineageEvents)
+                        .finally(() => setLineageLoading(false));
+                    }}
+                    style={{ padding: "0.35rem 0.8rem", background: "#2563EB", color: "#FFFFFF", border: "none", borderRadius: 6, cursor: "pointer", fontSize: "0.84rem" }}
+                  >
+                    Refresh
+                  </button>
+                </div>
+              </div>
+              {lineageLoading ? (
+                <p style={{ color: "#93C5FD", fontSize: "0.85rem" }}>Loading lineage events...</p>
+              ) : lineageEvents.length === 0 ? (
+                <p style={{ color: "#94A3B8", fontSize: "0.85rem" }}>No lineage events recorded yet.</p>
+              ) : (
+                <div style={{ display: "grid", gap: "0.45rem" }}>
+                  {lineageEvents.map((ev) => (
+                    <div key={ev.id} style={{ background: "#0B1220", border: "1px solid #1E293B", padding: "0.65rem", borderRadius: 6, fontSize: "0.82rem" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
+                        <strong>
+                          {ev.source_type}:{ev.source_id} → [{ev.transformation_stage}] → {ev.target_type}:{ev.target_id}
+                        </strong>
+                        <span style={{ color: ev.status === "SUCCEEDED" ? "#86EFAC" : "#FCA5A5" }}>
+                          {ev.status}{ev.contract_entity ? ` · ${ev.contract_entity} v${ev.contract_version ?? "?"}` : ""}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {tab === "integrations" && (
+          <div style={{ display: "grid", gap: "1rem" }}>
+            <section style={{ background: "#111C2C", border: "1px solid #1B2A41", padding: "1rem", borderRadius: 8 }}>
+              <h2 style={{ fontSize: "1.05rem", fontWeight: 600, marginBottom: "0.6rem" }}>Configure Integration Connection (Secret Env-Var Reference Only)</h2>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.55rem", marginBottom: "0.7rem" }}>
+                <input
+                  aria-label="Provider Key"
+                  value={connProviderKey}
+                  onChange={(e) => setConnProviderKey(e.target.value)}
+                  placeholder="provider_key (e.g. greenhouse_ats)"
+                  style={{ background: "#0B1220", color: "#F8FAFC", border: "1px solid #334155", borderRadius: 6, padding: "0.42rem 0.6rem" }}
+                />
+                <input
+                  aria-label="Display Name"
+                  value={connDisplayName}
+                  onChange={(e) => setConnDisplayName(e.target.value)}
+                  placeholder="Display Name"
+                  style={{ background: "#0B1220", color: "#F8FAFC", border: "1px solid #334155", borderRadius: 6, padding: "0.42rem 0.6rem" }}
+                />
+                <select
+                  aria-label="Adapter Type"
+                  value={connAdapterType}
+                  onChange={(e) => setConnAdapterType(e.target.value as typeof connAdapterType)}
+                  style={{ background: "#0B1220", color: "#F8FAFC", border: "1px solid #334155", borderRadius: 6, padding: "0.42rem 0.6rem" }}
+                >
+                  <option value="webhook_inbound">webhook_inbound</option>
+                  <option value="ats_rest">ats_rest</option>
+                  <option value="webhook_outbound">webhook_outbound</option>
+                  <option value="storage">storage</option>
+                  <option value="registry">registry</option>
+                </select>
+                <select
+                  aria-label="Auth Mode"
+                  value={connAuthMode}
+                  onChange={(e) => setConnAuthMode(e.target.value as typeof connAuthMode)}
+                  style={{ background: "#0B1220", color: "#F8FAFC", border: "1px solid #334155", borderRadius: 6, padding: "0.42rem 0.6rem" }}
+                >
+                  <option value="hmac_webhook">hmac_webhook</option>
+                  <option value="bearer_env">bearer_env</option>
+                  <option value="api_key_env">api_key_env</option>
+                  <option value="none">none</option>
+                </select>
+                <input
+                  aria-label="Secret Env Var Name"
+                  value={connSecretEnvVar}
+                  onChange={(e) => setConnSecretEnvVar(e.target.value)}
+                  placeholder="SECRET_ENV_VAR_NAME"
+                  style={{ background: "#0B1220", color: "#F8FAFC", border: "1px solid #334155", borderRadius: 6, padding: "0.42rem 0.6rem" }}
+                />
+                <input
+                  aria-label="Endpoint URL"
+                  value={connEndpointUrl}
+                  onChange={(e) => setConnEndpointUrl(e.target.value)}
+                  placeholder="https://api.example.com (optional)"
+                  style={{ background: "#0B1220", color: "#F8FAFC", border: "1px solid #334155", borderRadius: 6, padding: "0.42rem 0.6rem" }}
+                />
+              </div>
+              <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
+                <label style={{ fontSize: "0.84rem", color: "#CBD5E1", display: "flex", alignItems: "center", gap: 5 }}>
+                  <input type="checkbox" checked={connEnabled} onChange={(e) => setConnEnabled(e.target.checked)} />
+                  Enabled
+                </label>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setError(null);
+                    setNotice(null);
+                    try {
+                      const saved = await upsertIntegrationConnection({
+                        provider_key: connProviderKey.trim(),
+                        adapter_type: connAdapterType,
+                        display_name: connDisplayName.trim(),
+                        endpoint_url: connEndpointUrl.trim() || null,
+                        auth_mode: connAuthMode,
+                        secret_env_var: connSecretEnvVar.trim() || null,
+                        is_enabled: connEnabled,
+                      });
+                      setNotice(`Saved integration connection '${saved.provider_key}' (${saved.last_status}).`);
+                      setConnections(await listIntegrationConnections());
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Failed to save integration connection.");
+                    }
+                  }}
+                  style={{ padding: "0.45rem 0.9rem", background: "#2563EB", color: "#FFFFFF", border: "none", borderRadius: 6, cursor: "pointer", fontSize: "0.86rem" }}
+                >
+                  Save Connection
+                </button>
+              </div>
+            </section>
+
+            <section style={{ background: "#111C2C", border: "1px solid #1B2A41", padding: "1rem", borderRadius: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.6rem" }}>
+                <h2 style={{ fontSize: "1.05rem", fontWeight: 600 }}>Configured Connectors ({connections.length})</h2>
+                {integrationsLoading && <span style={{ color: "#93C5FD", fontSize: "0.82rem" }}>Refreshing...</span>}
+              </div>
+              {connections.length === 0 ? (
+                <p style={{ color: "#94A3B8", fontSize: "0.85rem" }}>No integration connectors configured.</p>
+              ) : (
+                <div style={{ display: "grid", gap: "0.55rem" }}>
+                  {connections.map((c) => (
+                    <div key={c.id} style={{ background: "#0B1220", border: "1px solid #1E293B", padding: "0.7rem", borderRadius: 6, fontSize: "0.83rem" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
+                        <strong>{c.display_name} ({c.provider_key} · {c.adapter_type})</strong>
+                        <div style={{ display: "flex", gap: "0.6rem", alignItems: "center" }}>
+                          <span style={{ color: c.secret_configured ? "#86EFAC" : "#FCD34D" }}>
+                            {c.last_status} · Secret: {c.secret_configured ? "Configured" : `Missing (${c.secret_env_var || "none"})`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setError(null);
+                              setNotice(null);
+                              try {
+                                const res = await syncIntegrationConnection(c.provider_key);
+                                setNotice(`Sync status for '${c.provider_key}': ${String(res.status || "checked")}`);
+                                setConnections(await listIntegrationConnections());
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : "Sync check failed.");
+                              }
+                            }}
+                            style={{ padding: "0.25rem 0.6rem", background: "#1E293B", color: "#93C5FD", border: "1px solid #334155", borderRadius: 4, cursor: "pointer" }}
+                          >
+                            Test / Sync
+                          </button>
+                          {user?.roles?.includes("ADMIN") && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setError(null);
+                                try {
+                                  await deleteIntegrationConnection(c.provider_key);
+                                  setConnections(await listIntegrationConnections());
+                                } catch (err) {
+                                  setError(err instanceof Error ? err.message : "Delete failed.");
+                                }
+                              }}
+                              style={{ padding: "0.25rem 0.6rem", background: "#3B1219", color: "#FCA5A5", border: "1px solid #991B1B", borderRadius: 4, cursor: "pointer" }}
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section style={{ background: "#111C2C", border: "1px solid #1B2A41", padding: "1rem", borderRadius: 8 }}>
+              <h2 style={{ fontSize: "1.05rem", fontWeight: 600, marginBottom: "0.45rem" }}>Inbound Signed Webhook Deliveries ({webhookDeliveries.length})</h2>
+              <p style={{ color: "#94A3B8", fontSize: "0.8rem", marginBottom: "0.65rem" }}>
+                Endpoint: <code>POST {API_BASE}/integrations/webhooks/&lt;provider_key&gt;</code> using headers <code>X-RoleBridge-Signature</code> (HMAC-SHA256), <code>X-RoleBridge-Timestamp</code> (300s replay window), and <code>X-RoleBridge-Delivery-Id</code>.
+              </p>
+              {webhookDeliveries.length === 0 ? (
+                <p style={{ color: "#94A3B8", fontSize: "0.85rem" }}>No webhook deliveries recorded yet.</p>
+              ) : (
+                <div style={{ display: "grid", gap: "0.45rem" }}>
+                  {webhookDeliveries.map((d) => (
+                    <div key={d.id} style={{ background: "#0B1220", border: "1px solid #1E293B", padding: "0.6rem", borderRadius: 6, fontSize: "0.82rem" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
+                        <strong>{d.provider_key} · {d.event_type} · {d.delivery_id}</strong>
+                        <span style={{ color: d.signature_valid ? "#86EFAC" : "#FCA5A5" }}>
+                          {d.status} · Records: {d.records_affected}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
         )}
       </main>
     </div>

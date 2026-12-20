@@ -17,6 +17,7 @@ from app.modules.credentials.router import router as credentials_router
 from app.modules.extraction.router import router as extraction_router
 from app.modules.health.router import router as health_router
 from app.modules.ingestion.router import router as ingestion_router
+from app.modules.integrations.router import router as integrations_router
 from app.modules.jobs.router import router as jobs_router
 from app.modules.mcp_server.router import router as mcp_router
 from app.modules.privacy.router import router as privacy_router
@@ -95,6 +96,7 @@ def create_app() -> FastAPI:
     app.include_router(privacy_router, prefix=settings.api_prefix)
     app.include_router(voice_router, prefix=settings.api_prefix)
     app.include_router(ingestion_router, prefix=settings.api_prefix)
+    app.include_router(integrations_router, prefix=settings.api_prefix)
     app.include_router(workspace_router, prefix=settings.api_prefix)
     app.include_router(talent_graph_router, prefix=settings.api_prefix)
     app.include_router(workflows_router, prefix=settings.api_prefix)

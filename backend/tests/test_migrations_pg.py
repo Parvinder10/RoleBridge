@@ -67,6 +67,10 @@ def test_alembic_clean_upgrade_and_constraints_sqlite(tmp_path: Path) -> None:
         "workflow_steps",
         "workflow_approvals",
         "mcp_tool_invocations",
+        "data_contracts",
+        "data_lineage_events",
+        "integration_connections",
+        "webhook_deliveries",
     }.issubset(tables)
 
     SessionLocal = sessionmaker(bind=eng)

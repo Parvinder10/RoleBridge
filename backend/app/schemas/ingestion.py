@@ -31,6 +31,8 @@ class ImportConfigIn(BaseModel):
     critical_error_ratio: float = Field(default=0.5, ge=0.05, le=1.0)
     sync_talent_graph: bool = True
     run_immediately: bool = False
+    contract_version: int | None = Field(default=None, ge=1)
+    schema_overrides: dict[str, dict[str, Any]] | None = None
 
 
 class ImportPreviewResponse(BaseModel):

@@ -72,6 +72,12 @@ class LocalPrivateStorage:
         target = self._safe_path(storage_key)
         return target.exists()
 
+    def resolve_path(self, storage_key: str) -> Path:
+        target = self._safe_path(storage_key)
+        if not target.exists():
+            raise StorageError("File not found in private storage.")
+        return target
+
     def read_bytes(self, storage_key: str) -> bytes:
         target = self._safe_path(storage_key)
         try:

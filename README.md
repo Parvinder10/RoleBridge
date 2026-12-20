@@ -35,6 +35,11 @@ The following capabilities are implemented and verified in the repository:
 - **Evidence-Linked Structured Candidate Profiles:** Deterministically extracts skills (with controlled O\*NET/alias normalization), work experience, education, projects, and certifications into versioned `profile_extractions`, `candidate_skills`, and `candidate_profile_entries` records anchored to `resume_evidence_blocks`. Uses explicit review statuses (`EXTRACTED`, `UNCERTAIN`, `CORRECTED`, `CONFIRMED`) instead of fabricated confidence scores, leaves missing dates unknown (`null`), and preserves append-only `profile_field_corrections` history.
 - **Hybrid Candidate Search & Evidence-Backed Ranking:** Enables recruiters, reviewers, and administrators (`/search`, `POST /api/v1/search/candidates`) to search candidate profiles using natural-language role descriptions and structured filters (`required_skills`, `preferred_skills`, `education_keyword`, `certification_keyword`). Combines PostgreSQL weighted full-text search (`tsvector` + GIN index) and `pgvector` `VECTOR(384)` cosine similarity (HNSW index, populated by a deterministic 384-dimensional feature-hashing baseline rather than a transformer or language model) via deterministic Reciprocal Rank Fusion (`RRF k=60`), gracefully falls back to lexical search if the embedding provider is unavailable, and grounds every match explanation in traceable `evidence_references`.
 - **Evidence-Based Candidate Assessment & Human Review:** Enables recruiters, reviewers, and administrators (`/assessments`, `POST /api/v1/assessments/evaluate`) to run deterministic, versioned requirement checks against published `job_versions` (`ELIGIBLE`, `NOT_ELIGIBLE`, `INSUFFICIENT_EVIDENCE`). Missing, incomplete, or contradictory evidence produces `INSUFFICIENT_EVIDENCE` rather than automatic rejection; related skills are never silently promoted to exact matches; historical evidence snapshots are preserved and redacted on resume deletion; and human review (`APPROVED`, `HOLD`, `OVERRIDDEN`) uses optimistic concurrency with append-only `assessment_reviews` and candidate-safe read views (`/assessments/me`).
+- **Durable PostgreSQL Background Queue & Privacy Lifecycle:** Uses `background_jobs` (`FOR UPDATE SKIP LOCKED`, worker leases with expiry crash recovery, exponential backoff, active `idempotency_key` deduplication, and `DEAD_LETTER` retry) via a dedicated `worker` service for asynchronous resume extraction, dataset imports/exports, storage retry cleanup, and expired session pruning. Candidates can export their structured data (`GET /api/v1/privacy/export`) or anonymize their account (`POST /api/v1/privacy/anonymize`) while preserving audit/assessment history with redacted snippets.
+- **Consent-Gated Voice Assessment & Private Audio Storage:** Enforces explicit timestamped consent (`voice_consent_records`, returning `403 VOICE_CONSENT_REQUIRED` without active consent), magic-byte validated private audio storage (`LocalPrivateStorage`), access auditing (`audit_events`), candidate transcript corrections preserving original STT output, content-only rubric scoring citing transcript timestamps (no emotion, accent, or personality inference), mandatory human review, and consent-revocation audio deletion.
+- **Universal File Ingestion & 100,000-Row ETL Pipeline:** Supports streaming upload, structure preview, column mapping, validation, duplicate/conflict detection, cancellation, rejection reports, and failed-row retry across **CSV, TSV, XLSX, XLS, JSON, JSONL/NDJSON, PDF, and DOCX** (`openpyxl`, `xlrd`, plus existing `pypdf`/`python-docx` extraction), using chunked bulk PostgreSQL operations capable of importing 100,000 tabular rows with bounded memory.
+- **Manual Data Editing Workspace & Streaming Exports:** Provides a server-side paginated spreadsheet workspace (`/data-workspace`, up to 100,000 rows without client-side full dataset loading) with search, sorting, filtering, column visibility, inline cell editing, optimistic concurrency (`version` -> `409` on conflict), copy/paste import, bulk updates, find & replace, confirmation-gated bulk delete, and background exports (`CSV`, `XLSX`, `JSON`, `JSONL`) enforcing role-based sensitive-field controls.
+- **PostgreSQL Talent Graph & Data Intelligence:** Models provenance-tagged relationships (`VERIFIED`, `EXPLICITLY_PROVIDED`, `EXTRACTED`, `INFERRED`) in `talent_graph_nodes` and `talent_graph_edges` across candidates, workspace records, skills, qualifications, experience, employers, projects, certifications, and job requirements (`/talent-graph`), powering explainable candidate-to-role matching, skill-gap analysis, related-skill discovery, and skill-demand analytics.
 - **Automated Backend, Frontend & Playwright Testing:** Automated unit, integration, contract, lint, typecheck, production build, and browser end-to-end tests.
 
 ---
@@ -156,12 +161,7 @@ npm run build
 npm run test:e2e
 ```
 
-### CI Verification
-- **GitHub Actions run:** `50529754237`
-- **Commit:** `168e63f`
-- **Workflow:** https://github.com/Parvinder10/RoleBridge/actions/runs/50529754237
-
-The `backend` (`pgvector/pgvector:pg16`, Alembic upgrade/downgrade/re-upgrade, O\*NET idempotency, `ruff`, `pytest`), `frontend` (`tsc`, `eslint`, `next build`), and `e2e` (Docker Compose + Playwright) jobs all **passed** at application commit `168e63f` (later documentation-only commits do not alter application code).
+- **CI Verification Note:** Earlier verified GitHub Actions run [`50664843370`](https://github.com/Parvinder10/RoleBridge/actions/runs/50664843370) (`backend` PG16, `frontend`, `e2e`) passed prior to the universal ingestion, 100k workspace, ETL, and Talent Graph additions; local verification of the new additions ran against SQLite/`TestClient` while PG16 + Docker Compose CI verification awaits push authorization.
 
 > **Note:** CI verification confirms automated test execution in GitHub Actions only; it does **not** mean production deployment.
 
@@ -169,14 +169,15 @@ The `backend` (`pgvector/pgvector:pg16`, Alembic upgrade/downgrade/re-upgrade, O
 
 ## 10. Current Limitations
 
-The following capabilities are **not yet implemented** in this repository:
+The following capabilities are **not yet implemented** or operate with documented baseline scope:
 
 - OCR for scanned/image-only PDFs.
+- Live speech-to-text inference model deployment (`LocalBaselineSTTProvider` provides the deterministic local baseline and replaceable `STTProvider` interface; `faster-whisper` or external GPU STT is not bundled by default).
 - External transformer/LLM embedding providers (the current semantic baseline uses `HashingEmbeddingProvider`, a deterministic 384-dimensional feature-hashing baseline rather than a neural transformer or language model; on the synthetic benchmark, lexical search currently achieves higher `nDCG@10` than hybrid).
 - Work authorization attestation collection (if a job includes a `work_auth` requirement, it currently evaluates to `INSUFFICIENT_EVIDENCE` until explicit attestation collection is added).
-- Voice-based assessments.
-- Production malware scanning.
-- Cloud object storage.
+- Production malware scanning (relies on container/file-signature/macro/XXE structural checks rather than ClamAV daemon integration).
+- Cloud object storage (uses `LocalPrivateStorage` behind `StorageBackend`).
+- Single-process in-memory rate limiter (`SlidingWindowRateLimiter`); multi-replica deployments require edge/reverse-proxy or shared rate-limit state.
 - Production deployment.
 
 Uploaded resumes undergo structural validation, deterministic text/block extraction, rule-based structured profile extraction, and evidence-grounded hybrid indexing; search relevance scores do not make automated hiring or rejection decisions.

@@ -120,6 +120,18 @@ def dispatch_job(
         _handle_storage_delete_blob(db, payload)
     elif job_type == "lifecycle.cleanup_expired_sessions":
         _handle_cleanup_expired_sessions(db, payload)
+    elif job_type == "data.import_execute":
+        from app.modules.ingestion.service import execute_import_job
+
+        execute_import_job(db, import_id=uuid.UUID(str(payload["import_id"])))
+    elif job_type == "data.export_execute":
+        from app.modules.workspace.service import execute_export_job
+
+        execute_export_job(db, export_id=uuid.UUID(str(payload["export_id"])))
+    elif job_type == "talent_graph.sync_full":
+        from app.modules.talent_graph.service import sync_full_talent_graph
+
+        sync_full_talent_graph(db, limit_records=int(payload.get("limit_records") or 5000))
     else:
         raise ValueError(f"Unsupported background job type: {job_type}")
 

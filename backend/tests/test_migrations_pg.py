@@ -48,6 +48,19 @@ def test_alembic_clean_upgrade_and_constraints_sqlite(tmp_path: Path) -> None:
         "candidate_assessments",
         "assessment_criterion_results",
         "assessment_reviews",
+        "background_jobs",
+        "voice_consent_records",
+        "voice_interview_questions",
+        "voice_responses",
+        "voice_transcripts",
+        "voice_rubric_assessments",
+        "data_imports",
+        "data_import_rows",
+        "talent_records",
+        "data_exports",
+        "etl_pipeline_runs",
+        "talent_graph_nodes",
+        "talent_graph_edges",
     }.issubset(tables)
 
     SessionLocal = sessionmaker(bind=eng)
@@ -619,5 +632,46 @@ def test_postgresql_concurrent_assessment_evaluation() -> None:
     with ThreadPoolExecutor(max_workers=3) as pool:
         versions = sorted(pool.map(_run_eval, [1, 2, 3]))
     assert versions == [1, 2, 3]
+
+    eng.dispose()
+
+
+@pytest.mark.skipif(
+    not (os.environ.get("TEST_DATABASE_URL") or "").startswith("postgresql"),
+    reason="PostgreSQL 16 not available in local environment (set TEST_DATABASE_URL to run).",
+)
+def test_postgresql_background_queue_and_talent_graph_sync() -> None:
+    """Verify PG FOR UPDATE SKIP LOCKED queue claiming and Talent Graph ON CONFLICT upsert."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.modules.background_jobs.service import claim_next_job, enqueue_job
+    from app.modules.talent_graph.service import sync_full_talent_graph
+
+    pg_url = os.environ["TEST_DATABASE_URL"]
+    eng = create_engine(pg_url)
+    SessionLocal = sessionmaker(bind=eng)
+
+    with SessionLocal() as s:
+        job = enqueue_job(
+            s,
+            job_type="search.reindex_candidate",
+            payload={"candidate_id": str(uuid.uuid4())},
+            idempotency_key=f"pg-lock-{uuid.uuid4()}",
+        )
+        s.commit()
+        jid = job.id
+
+    def _claim(worker_num: int) -> str | None:
+        with SessionLocal() as s:
+            claimed = claim_next_job(s, worker_id=f"pg-worker-{worker_num}", lease_seconds=60)
+            return str(claimed.id) if claimed is not None else None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        claimed_ids = [r for r in pool.map(_claim, [1, 2]) if r is not None]
+    assert claimed_ids.count(str(jid)) == 1
+
+    with SessionLocal() as s:
+        res = sync_full_talent_graph(s, limit_records=100)
+        assert res.nodes_upserted >= 0
 
     eng.dispose()

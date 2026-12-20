@@ -55,6 +55,12 @@ export function NavBar({ user }: { user: User | null }) {
                 <Link href="/assessments" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
                   Assessments
                 </Link>
+                <Link href="/data-workspace" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
+                  Data Workspace
+                </Link>
+                <Link href="/talent-graph" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
+                  Talent Graph
+                </Link>
                 <Link href="/voice" style={{ fontSize: "0.9rem", color: "#DCE5F1" }}>
                   Voice
                 </Link>

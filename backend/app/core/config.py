@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     audio_max_bytes: int = 25 * 1024 * 1024
     voice_retention_days: int = Field(default=90, ge=1, le=3650)
 
+    # Universal ingestion & manual workspace (supports up to 100,000 rows per import)
+    data_import_storage_root: str = "./storage/imports"
+    data_export_storage_root: str = "./storage/exports"
+    data_import_max_bytes: int = Field(default=100 * 1024 * 1024, ge=1024, le=500 * 1024 * 1024)
+    data_import_max_rows: int = Field(default=100000, ge=1, le=500000)
+    data_import_batch_size: int = Field(default=2000, ge=50, le=10000)
+
     # Background worker & lifecycle retention
     worker_lease_seconds: int = Field(default=120, ge=10, le=3600)
     worker_poll_interval_seconds: float = Field(default=2.0, ge=0.1, le=60.0)

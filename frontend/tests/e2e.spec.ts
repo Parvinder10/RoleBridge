@@ -232,4 +232,45 @@ test.describe("RoleBridge E2E", () => {
       page.getByText(/Verified Python and PostgreSQL evidence in candidate profile/i)
     ).toHaveCount(0);
   });
+
+  test("recruiter data workspace manual editing, CSV import, and talent graph matching", async ({
+    page,
+  }) => {
+    await page.goto("/login");
+    await page.getByLabel("Email").fill(RECRUITER_EMAIL);
+    await page.getByLabel("Password").fill(RECRUITER_PASSWORD);
+    await page.getByRole("button", { name: /Sign in/i }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    // Data Workspace: add row manually and verify grid
+    await page.getByRole("link", { name: /Data Workspace/i }).click();
+    await expect(page).toHaveURL(/\/data-workspace$/);
+    await page.getByRole("button", { name: /\+ Add Row/i }).click();
+    await page.getByPlaceholder("Full Name*").fill("E2E Graph Candidate");
+    await page.getByPlaceholder("Email").fill("e2e-graph@example.com");
+    await page.getByPlaceholder("Current Title").fill("Backend Engineer");
+    await page.getByPlaceholder("Employer").fill("RoleBridge Labs");
+    await page.getByRole("button", { name: /Create Row/i }).click();
+    await expect(page.getByText(/Created normalized workspace record/i)).toBeVisible();
+
+    // CSV import wizard in Data Workspace
+    await page.getByRole("button", { name: /Import Wizard & History/i }).click();
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "e2e_import.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(
+        "external_key,full_name,email,skills\nE2E-1,Import E2E User,imp-e2e@example.com,Python; FastAPI\n"
+      ),
+    });
+    await page.getByRole("button", { name: /Upload & Preview Structure/i }).click();
+    await expect(page.getByText(/Previewed e2e_import\.csv/i)).toBeVisible();
+    await page.getByRole("button", { name: /Execute Import/i }).click();
+    await expect(page.getByText(/Import finished \(COMPLETED\)/i)).toBeVisible();
+
+    // Talent Graph sync & role matching
+    await page.getByRole("link", { name: /Talent Graph/i }).click();
+    await expect(page).toHaveURL(/\/talent-graph$/);
+    await page.getByRole("button", { name: /Synchronize Talent Graph/i }).click();
+    await expect(page.getByText(/Synced Talent Graph/i)).toBeVisible();
+  });
 });

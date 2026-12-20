@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.storage import StorageBackend, StorageError
 from app.models.assessments import AssessmentCriterionResult, CandidateAssessment
+from app.models.data_workspace import TalentRecord
 from app.models.extraction import (
     ResumeEvidenceBlock,
     ResumeEvidenceCorrection,
@@ -25,6 +26,7 @@ from app.modules.assessments.service import redact_assessment_evidence_for_resum
 from app.modules.audit.service import record_audit_event
 from app.modules.background_jobs.service import enqueue_job
 from app.modules.resumes.service import get_candidate_for_user
+from app.modules.talent_graph.service import remove_subject_from_graph
 
 
 def export_candidate_data(
@@ -197,6 +199,17 @@ def anonymize_candidate_account(
         .where(UserSession.user_id == user_id, UserSession.revoked_at.is_(None))
         .values(revoked_at=now)
     )
+
+    remove_subject_from_graph(db, node_type="candidate", entity_id=candidate.id)
+    linked_recs = db.scalars(
+        select(TalentRecord).where(TalentRecord.candidate_id == candidate.id)
+    ).all()
+    for tr in linked_recs:
+        tr.full_name = "[ANONYMIZED]"
+        tr.email = None
+        tr.record_status = "ANONYMIZED"
+        tr.deleted_at = now
+        remove_subject_from_graph(db, node_type="talent_record", entity_id=tr.id)
 
     record_audit_event(
         db,

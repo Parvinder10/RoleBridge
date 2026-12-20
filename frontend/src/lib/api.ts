@@ -655,3 +655,339 @@ export async function reviewVoiceAssessment(
 export async function deleteVoiceResponse(responseId: string): Promise<void> {
   await apiFetch<void>(`/voice/responses/${responseId}`, { method: "DELETE" });
 }
+
+export interface TalentRecordItem {
+  id: string;
+  external_key: string | null;
+  candidate_id: string | null;
+  source_import_id: string | null;
+  full_name: string;
+  email: string | null;
+  current_title: string | null;
+  employer: string | null;
+  location: string | null;
+  years_experience: number | null;
+  skills: string[];
+  qualifications: string[];
+  certifications: string[];
+  projects: string[];
+  availability_date: string | null;
+  record_status: string;
+  etl_stage: string;
+  extraction_confidence: number;
+  completeness_score: number;
+  data_quality_flags: string[];
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TalentRecordPage {
+  items: TalentRecordItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+}
+
+export interface ImportPreview {
+  id: string;
+  original_filename: string;
+  file_format: string;
+  file_size_bytes: number;
+  detected_encoding: string | null;
+  sheet_name: string | null;
+  available_sheets: string[];
+  headers: string[];
+  suggested_mapping: Record<string, string>;
+  preview_rows: Array<Record<string, unknown>>;
+  estimated_total_rows: number;
+  status: string;
+}
+
+export interface DataImportItem {
+  id: string;
+  original_filename: string;
+  file_format: string;
+  file_size_bytes: number;
+  detected_encoding: string | null;
+  sheet_name: string | null;
+  status: string;
+  total_rows: number;
+  processed_rows: number;
+  succeeded_rows: number;
+  inserted_rows: number;
+  updated_rows: number;
+  failed_rows: number;
+  skipped_rows: number;
+  duplicate_rows: number;
+  error_summary: string | null;
+  processing_duration_ms: number | null;
+  created_at: string;
+}
+
+export interface DataImportRowItem {
+  id: string;
+  row_number: number;
+  etl_stage: string;
+  outcome: string;
+  raw_payload: Record<string, unknown>;
+  errors: Array<{ field?: string; code?: string; message?: string }>;
+}
+
+export interface DataExportItem {
+  id: string;
+  export_format: string;
+  status: string;
+  row_count: number;
+  file_size_bytes: number;
+  include_sensitive: boolean;
+  error_message: string | null;
+  created_at: string;
+}
+
+export interface EtlAnalytics {
+  total_imports: number;
+  completed_imports: number;
+  failed_imports: number;
+  cancelled_imports: number;
+  total_talent_records: number;
+  active_records: number;
+  incomplete_records: number;
+  needs_review_records: number;
+  avg_completeness_score: number;
+  avg_extraction_confidence: number;
+  total_duplicate_rows_seen: number;
+  avg_import_duration_ms: number;
+  talent_graph_nodes: number;
+  talent_graph_edges: number;
+  search_documents_count: number;
+  recent_runs: Array<Record<string, unknown>>;
+}
+
+export interface GraphEdgeItem {
+  id: string;
+  edge_type: string;
+  target_node_type: string;
+  target_label: string;
+  provenance_status: string;
+  source_system: string;
+  confidence: number;
+}
+
+export interface SubjectGraphProfile {
+  subject_id: string;
+  subject_type: string;
+  label: string;
+  skills: GraphEdgeItem[];
+  qualifications: GraphEdgeItem[];
+  experience: GraphEdgeItem[];
+  employers: GraphEdgeItem[];
+  projects: GraphEdgeItem[];
+  certifications: GraphEdgeItem[];
+  total_edges: number;
+}
+
+export interface RoleFitMatch {
+  subject_id: string;
+  subject_type: string;
+  full_name: string;
+  current_title: string | null;
+  employer: string | null;
+  years_experience: number | null;
+  matched_required_skills: Array<{ skill: string; provenance_status: string; confidence: number }>;
+  related_skill_hints: Array<{ required_skill: string; related_candidate_skills: string[] }>;
+  missing_required_skills: string[];
+  matched_preferred_skills: string[];
+  fit_score: number;
+  provenance_summary: Record<string, number>;
+  explanation: string;
+  advisory_notice: string;
+}
+
+export interface SkillDemandItem {
+  skill_name: string;
+  required_demand_count: number;
+  preferred_demand_count: number;
+  verified_or_explicit_supply: number;
+  extracted_supply: number;
+  total_supply: number;
+  supply_gap: number;
+}
+
+export async function listWorkspaceRecords(params: {
+  limit?: number;
+  offset?: number;
+  search?: string;
+  record_status?: string;
+  location?: string;
+  employer?: string;
+  skill?: string;
+  min_years?: string;
+  sort_by?: string;
+  sort_dir?: string;
+}): Promise<TalentRecordPage> {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== "") qs.set(k, String(v));
+  });
+  return apiFetch<TalentRecordPage>(`/workspace/records?${qs.toString()}`);
+}
+
+export async function createWorkspaceRecord(payload: {
+  external_key?: string | null;
+  full_name: string;
+  email?: string | null;
+  current_title?: string | null;
+  employer?: string | null;
+  location?: string | null;
+  years_experience?: number | null;
+  skills?: string[];
+  qualifications?: string[];
+}): Promise<TalentRecordItem> {
+  return apiFetch<TalentRecordItem>("/workspace/records", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function bulkUpdateWorkspaceRecords(payload: {
+  record_ids?: string[];
+  batch_edits?: Array<{ id: string; expected_version: number; changes: Record<string, unknown> }>;
+  updates?: Record<string, unknown>;
+  find_replace?: { field: string; find_text: string; replace_text: string } | null;
+}): Promise<{ updated_count: number }> {
+  return apiFetch<{ updated_count: number }>("/workspace/records/bulk-update", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function pasteWorkspaceRows(rawText: string, format: "tsv" | "csv" | "json"): Promise<{ inserted_count: number }> {
+  return apiFetch<{ inserted_count: number }>("/workspace/records/paste", {
+    method: "POST",
+    body: JSON.stringify({ raw_tsv_or_json: rawText, format }),
+  });
+}
+
+export async function bulkDeleteWorkspaceRecords(recordIds: string[], confirm: boolean): Promise<{ affected_count: number; confirmed: boolean }> {
+  return apiFetch<{ affected_count: number; confirmed: boolean }>("/workspace/records/bulk-delete", {
+    method: "POST",
+    body: JSON.stringify({ record_ids: recordIds, confirm }),
+  });
+}
+
+export async function requestWorkspaceExport(payload: {
+  export_format: "csv" | "xlsx" | "json" | "jsonl";
+  selected_ids?: string[];
+  search?: string;
+  record_status?: string;
+  include_sensitive?: boolean;
+  run_immediately?: boolean;
+}): Promise<DataExportItem> {
+  return apiFetch<DataExportItem>("/workspace/exports", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listWorkspaceExports(): Promise<DataExportItem[]> {
+  return apiFetch<DataExportItem[]>("/workspace/exports");
+}
+
+export async function uploadImportPreview(file: File): Promise<ImportPreview> {
+  const form = new FormData();
+  form.append("file", file);
+  const csrf = getCsrfCookie();
+  const res = await fetch(`${API_BASE}/imports/preview`, {
+    method: "POST",
+    credentials: "include",
+    headers: csrf ? { "X-CSRF-Token": csrf } : {},
+    body: form,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new ApiError(res.status, data?.error?.code || "PREVIEW_FAILED", data?.error?.message || "Preview failed");
+  }
+  return data as ImportPreview;
+}
+
+export async function switchImportSheet(importId: string, sheetName: string): Promise<ImportPreview> {
+  return apiFetch<ImportPreview>(`/imports/${importId}/sheet?sheet_name=${encodeURIComponent(sheetName)}`, {
+    method: "POST",
+  });
+}
+
+export async function validateImportDataset(importId: string, config: Record<string, unknown>) {
+  return apiFetch<{
+    total_checked: number;
+    valid_rows: number;
+    invalid_rows: number;
+    duplicate_rows: number;
+    missing_required_fields: string[];
+    can_proceed: boolean;
+  }>(`/imports/${importId}/validate`, {
+    method: "POST",
+    body: JSON.stringify(config),
+  });
+}
+
+export async function executeImportDataset(importId: string, config: Record<string, unknown>): Promise<DataImportItem> {
+  return apiFetch<DataImportItem>(`/imports/${importId}/execute`, {
+    method: "POST",
+    body: JSON.stringify(config),
+  });
+}
+
+export async function cancelImportRun(importId: string): Promise<DataImportItem> {
+  return apiFetch<DataImportItem>(`/imports/${importId}/cancel`, { method: "POST" });
+}
+
+export async function retryImportFailures(importId: string): Promise<DataImportItem> {
+  return apiFetch<DataImportItem>(`/imports/${importId}/retry-failures`, { method: "POST" });
+}
+
+export async function listImportHistory(): Promise<DataImportItem[]> {
+  return apiFetch<DataImportItem[]>("/imports");
+}
+
+export async function listImportFailedRows(importId: string): Promise<DataImportRowItem[]> {
+  return apiFetch<DataImportRowItem[]>(`/imports/${importId}/rows?limit=100`);
+}
+
+export async function getEtlAnalytics(): Promise<EtlAnalytics> {
+  return apiFetch<EtlAnalytics>("/etl/analytics");
+}
+
+export async function syncTalentGraph(): Promise<{ nodes_upserted: number; edges_upserted: number }> {
+  return apiFetch<{ nodes_upserted: number; edges_upserted: number }>("/talent-graph/sync", { method: "POST" });
+}
+
+export async function getJobRoleMatches(
+  jobVersionId: string,
+  params?: { min_years?: string; qualification?: string; provenance?: string }
+): Promise<{ job_title: string; total_candidates_evaluated: number; items: RoleFitMatch[] }> {
+  const qs = new URLSearchParams();
+  if (params?.min_years) qs.set("min_years", params.min_years);
+  if (params?.qualification) qs.set("qualification", params.qualification);
+  if (params?.provenance) qs.set("provenance", params.provenance);
+  return apiFetch(`/talent-graph/jobs/${jobVersionId}/matches?${qs.toString()}`);
+}
+
+export async function getSubjectGraphProfile(subjectId: string): Promise<SubjectGraphProfile> {
+  return apiFetch<SubjectGraphProfile>(`/talent-graph/candidates/${subjectId}/profile`);
+}
+
+export async function discoverRelatedSkills(skillName: string): Promise<{
+  skill_name: string;
+  related_skills: Array<{ skill_name: string; relationship: string; provenance_status: string; co_occurrence_count: number }>;
+}> {
+  return apiFetch(`/talent-graph/skills/${encodeURIComponent(skillName)}/related`);
+}
+
+export async function getSkillDemandAnalytics(): Promise<{
+  items: SkillDemandItem[];
+  top_employers: Array<{ employer: string; talent_count: number }>;
+}> {
+  return apiFetch("/talent-graph/analytics/skill-demand");
+}

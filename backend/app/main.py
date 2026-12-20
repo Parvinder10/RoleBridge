@@ -15,12 +15,15 @@ from app.modules.auth.router import router as auth_router
 from app.modules.background_jobs.router import router as background_jobs_router
 from app.modules.extraction.router import router as extraction_router
 from app.modules.health.router import router as health_router
+from app.modules.ingestion.router import router as ingestion_router
 from app.modules.jobs.router import router as jobs_router
 from app.modules.privacy.router import router as privacy_router
 from app.modules.profiles.router import router as profiles_router
 from app.modules.resumes.router import router as resumes_router
 from app.modules.search.router import router as search_router
+from app.modules.talent_graph.router import router as talent_graph_router
 from app.modules.voice.router import router as voice_router
+from app.modules.workspace.router import router as workspace_router
 
 
 def create_app() -> FastAPI:
@@ -87,6 +90,9 @@ def create_app() -> FastAPI:
     app.include_router(background_jobs_router, prefix=settings.api_prefix)
     app.include_router(privacy_router, prefix=settings.api_prefix)
     app.include_router(voice_router, prefix=settings.api_prefix)
+    app.include_router(ingestion_router, prefix=settings.api_prefix)
+    app.include_router(workspace_router, prefix=settings.api_prefix)
+    app.include_router(talent_graph_router, prefix=settings.api_prefix)
 
     return app
 

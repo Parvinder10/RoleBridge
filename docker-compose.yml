@@ -42,9 +42,13 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-rolebridge}:${POSTGRES_PASSWORD:-change_me_in_local_env}@postgres:5432/${POSTGRES_DB:-rolebridge}
       RESUME_STORAGE_ROOT: /app/storage/resumes
       AUDIO_STORAGE_ROOT: /app/storage/audio
+      DATA_IMPORT_STORAGE_ROOT: /app/storage/imports
+      DATA_EXPORT_STORAGE_ROOT: /app/storage/exports
     volumes:
       - resume_storage:/app/storage/resumes
       - audio_storage:/app/storage/audio
+      - workspace_storage:/app/storage/imports
+      - export_storage:/app/storage/exports
     ports:
       - "8000:8000"
     stop_grace_period: 30s
@@ -70,10 +74,14 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-rolebridge}:${POSTGRES_PASSWORD:-change_me_in_local_env}@postgres:5432/${POSTGRES_DB:-rolebridge}
       RESUME_STORAGE_ROOT: /app/storage/resumes
       AUDIO_STORAGE_ROOT: /app/storage/audio
+      DATA_IMPORT_STORAGE_ROOT: /app/storage/imports
+      DATA_EXPORT_STORAGE_ROOT: /app/storage/exports
     command: ["python", "-m", "app.modules.background_jobs.worker"]
     volumes:
       - resume_storage:/app/storage/resumes
       - audio_storage:/app/storage/audio
+      - workspace_storage:/app/storage/imports
+      - export_storage:/app/storage/exports
     stop_grace_period: 30s
     depends_on:
       postgres:
@@ -103,3 +111,5 @@ volumes:
   postgres_data:
   resume_storage:
   audio_storage:
+  workspace_storage:
+  export_storage:

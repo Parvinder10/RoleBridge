@@ -5,6 +5,13 @@ from app.models.assessments import (
 )
 from app.models.audit import AuditEvent
 from app.models.background_jobs import BackgroundJob
+from app.models.data_workspace import (
+    DataExport,
+    DataImport,
+    DataImportRow,
+    EtlPipelineRun,
+    TalentRecord,
+)
 from app.models.extraction import (
     ResumeEvidenceBlock,
     ResumeEvidenceCorrection,
@@ -20,6 +27,7 @@ from app.models.profiles import (
 )
 from app.models.resumes import Resume
 from app.models.search import CandidateSearchDocument, SearchRun
+from app.models.talent_graph import TalentGraphEdge, TalentGraphNode
 from app.models.voice import (
     VoiceConsentRecord,
     VoiceInterviewQuestion,
@@ -38,6 +46,10 @@ __all__ = [
     "CandidateProfileEntry",
     "CandidateSearchDocument",
     "CandidateSkill",
+    "DataExport",
+    "DataImport",
+    "DataImportRow",
+    "EtlPipelineRun",
     "Job",
     "JobRequirement",
     "JobVersion",
@@ -50,6 +62,9 @@ __all__ = [
     "Role",
     "SearchRun",
     "SkillTaxonomy",
+    "TalentGraphEdge",
+    "TalentGraphNode",
+    "TalentRecord",
     "User",
     "UserRole",
     "UserSession",

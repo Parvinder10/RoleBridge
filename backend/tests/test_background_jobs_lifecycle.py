@@ -217,7 +217,7 @@ def test_session_cleanup_and_candidate_privacy_export_and_anonymize(client, db_s
         version_number=1,
         title="Backend Engineer",
         description_text="Python role",
-        is_published=True,
+        is_published=False,
         created_by=recruiter.id,
     )
     db_session.add(jv)
@@ -229,6 +229,8 @@ def test_session_cleanup_and_candidate_privacy_export_and_anonymize(client, db_s
         label="Python",
     )
     db_session.add(req)
+    db_session.flush()
+    jv.is_published = True
     db_session.flush()
 
     assessment = CandidateAssessment(

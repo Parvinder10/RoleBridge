@@ -219,13 +219,24 @@ def test_http_provider_retry_timeout_and_fallback_isolation(db_session: Session)
 def test_human_feedback_loop_tenant_isolation_and_rbac(
     client: TestClient, db_session: Session
 ) -> None:
-    rec_csrf, _ = _login(client, db_session, "rec.mlops.fb@example.com", RoleName.RECRUITER)
-    tenant_a = {"X-CSRF-Token": rec_csrf, "X-Tenant-Key": "tenant_alpha"}
+    rec_csrf, rec_user = _login(client, db_session, "rec.mlops.fb@example.com", RoleName.RECRUITER)
+    assert rec_user is not None
 
-    # Execute run & submit feedback under tenant_alpha
+    # Client-supplied foreign X-Tenant-Key headers cannot switch server organization scope
+    spoof_resp = client.post(
+        "/api/v1/mlops/runs/execute",
+        headers={"X-CSRF-Token": rec_csrf, "X-Tenant-Key": "tenant_alpha"},
+        json={"eval_type": "rag"},
+    )
+    assert spoof_resp.status_code == 403
+    assert spoof_resp.json()["error"]["code"] == "CROSS_TENANT_ACCESS_DENIED"
+
+    default_headers = {"X-CSRF-Token": rec_csrf}
+
+    # Execute run & submit feedback under server-authoritative organization scope
     r_a = client.post(
         "/api/v1/mlops/runs/execute",
-        headers=tenant_a,
+        headers=default_headers,
         json={"eval_type": "rag"},
     )
     assert r_a.status_code == 201
@@ -233,7 +244,7 @@ def test_human_feedback_loop_tenant_isolation_and_rbac(
 
     fb_res = client.post(
         "/api/v1/mlops/feedback",
-        headers=tenant_a,
+        headers=default_headers,
         json={
             "target_type": "evaluation_run",
             "target_id": run_a_id,
@@ -247,27 +258,49 @@ def test_human_feedback_loop_tenant_isolation_and_rbac(
     fb_id = fb_res.json()["id"]
     assert fb_res.json()["review_status"] == "PENDING_REVIEW"
 
-    # Tenant isolation: tenant_beta cannot see tenant_alpha runs, datasets, or feedback
-    runs_b = client.get("/api/v1/mlops/runs", headers={"X-Tenant-Key": "tenant_beta"}).json()
-    assert all(r["id"] != run_a_id for r in runs_b)
-    fbs_b = client.get("/api/v1/mlops/feedback", headers={"X-Tenant-Key": "tenant_beta"}).json()
-    assert all(f["id"] != fb_id for f in fbs_b)
+    # Foreign tenant records seeded directly in storage remain isolated from API callers
+    foreign_fb = AiHumanFeedback(
+        id=uuid.uuid4(),
+        tenant_key="tenant_beta",
+        target_type="evaluation_run",
+        target_id=run_a_id,
+        evaluation_run_id=uuid.UUID(run_a_id),
+        verdict="MISSING_EVIDENCE",
+        correction_note="Foreign tenant note",
+        expected_evidence_ids_json=["ev-beta"],
+        review_status="PENDING_REVIEW",
+        submitted_role=RoleName.RECRUITER.value,
+    )
+    db_session.add(foreign_fb)
+    db_session.commit()
 
-    # Recruiter cannot review/approve feedback (403); cross-tenant review returns 404
+    fbs_default = client.get("/api/v1/mlops/feedback").json()
+    assert all(f["id"] != str(foreign_fb.id) for f in fbs_default)
+
+    # Recruiter cannot review/approve feedback (403)
     assert (
         client.post(
             f"/api/v1/mlops/feedback/{fb_id}/review",
-            headers=tenant_a,
+            headers=default_headers,
             json={"decision": "ACKNOWLEDGED"},
         ).status_code
         == 403
     )
 
     rev_csrf, _ = _login(client, db_session, "rev.mlops.fb@example.com", RoleName.REVIEWER)
+    # Cross-tenant header rejected with 403; foreign DB feedback record hidden with 404
     assert (
         client.post(
             f"/api/v1/mlops/feedback/{fb_id}/review",
             headers={"X-CSRF-Token": rev_csrf, "X-Tenant-Key": "tenant_beta"},
+            json={"decision": "ACKNOWLEDGED"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/v1/mlops/feedback/{foreign_fb.id}/review",
+            headers={"X-CSRF-Token": rev_csrf},
             json={"decision": "ACKNOWLEDGED"},
         ).status_code
         == 404
@@ -275,14 +308,14 @@ def test_human_feedback_loop_tenant_isolation_and_rbac(
 
     approved = client.post(
         f"/api/v1/mlops/feedback/{fb_id}/review",
-        headers={"X-CSRF-Token": rev_csrf, "X-Tenant-Key": "tenant_alpha"},
+        headers={"X-CSRF-Token": rev_csrf},
         json={"decision": "APPLIED_TO_BENCHMARK"},
     )
     assert approved.status_code == 200
     assert approved.json()["review_status"] == "APPLIED_TO_BENCHMARK"
 
     # Overview governance guarantee: auto_training_enabled strictly False
-    ov = client.get("/api/v1/mlops/overview", headers={"X-Tenant-Key": "tenant_alpha"}).json()
+    ov = client.get("/api/v1/mlops/overview").json()
     assert ov["auto_training_enabled"] is False
     assert ov["pending_feedback_count"] == 0
 
@@ -312,10 +345,15 @@ def test_default_eval_datasets_idempotent_under_repeated_and_concurrent_calls(
     client: TestClient, db_session: Session
 ) -> None:
     _login(client, db_session, "rec.mlops.idem@example.com", RoleName.RECRUITER)
-    headers = {"X-Tenant-Key": "tenant_idem_check"}
-    ov = client.get("/api/v1/mlops/overview", headers=headers)
-    ds = client.get("/api/v1/mlops/datasets", headers=headers)
-    ov2 = client.get("/api/v1/mlops/overview", headers=headers)
+    assert (
+        client.get(
+            "/api/v1/mlops/overview", headers={"X-Tenant-Key": "tenant_idem_check"}
+        ).status_code
+        == 403
+    )
+    ov = client.get("/api/v1/mlops/overview", headers={"X-Tenant-Key": "default"})
+    ds = client.get("/api/v1/mlops/datasets")
+    ov2 = client.get("/api/v1/mlops/overview")
     assert ov.status_code == 200
     assert ds.status_code == 200
     assert ov2.status_code == 200

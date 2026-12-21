@@ -4,8 +4,9 @@ from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.dependencies import AuthContext, require_roles
+from app.core.dependencies import AuthContext, require_roles, resolve_authorized_tenant
 from app.core.errors import AppError
 from app.core.rate_limit import enforce_rate_limit
 from app.models.identity import RoleName
@@ -42,9 +43,10 @@ router = APIRouter(prefix="/integrations", tags=["data-engineering-integrations"
 @router.get("/contracts", response_model=list[DataContractOut])
 def get_contracts(
     _auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> list[DataContractOut]:
-    rows = ensure_default_contracts(db)
+    rows = ensure_default_contracts(db, tenant_key=tenant_key)
     return [DataContractOut.model_validate(r) for r in rows]
 
 
@@ -52,22 +54,26 @@ def get_contracts(
 def create_contract_version(
     payload: DataContractCreateIn,
     auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> DataContractOut:
-    return publish_contract_version(db, payload=payload, actor_id=auth.user.id)
+    return publish_contract_version(
+        db, payload=payload, actor_id=auth.user.id, tenant_key=tenant_key
+    )
 
 
 @router.post("/contracts/compatibility", response_model=ContractCompatibilityOut)
 def check_compatibility(
     payload: DataContractCreateIn,
     _auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> ContractCompatibilityOut:
-    ensure_default_contracts(db)
+    ensure_default_contracts(db, tenant_key=tenant_key)
     latest = db.scalar(
         select(DataContract)
         .where(
-            DataContract.tenant_key == "default",
+            DataContract.tenant_key == tenant_key,
             DataContract.entity_type == payload.entity_type,
         )
         .order_by(DataContract.version.desc())
@@ -85,6 +91,7 @@ def check_compatibility(
 def validate_contract_records(
     payload: ContractValidateRecordIn,
     _auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> ContractValidateResponseOut:
     return validate_records_against_contract(
@@ -92,6 +99,7 @@ def validate_contract_records(
         entity_type=payload.entity_type,
         records=payload.records,
         version=payload.version,
+        tenant_key=tenant_key,
     )
 
 
@@ -101,25 +109,30 @@ def get_lineage(
     target_id: str | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
     _auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> list[DataLineageEventOut]:
-    return list_lineage_events(db, source_id=source_id, target_id=target_id, limit=limit)
+    return list_lineage_events(
+        db, tenant_key=tenant_key, source_id=source_id, target_id=target_id, limit=limit
+    )
 
 
 @router.get("/metrics")
 def get_observability_metrics(
     _auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    return get_batch_quality_metrics(db)
+    return get_batch_quality_metrics(db, tenant_key=tenant_key)
 
 
 @router.get("/connections", response_model=list[IntegrationConnectionOut])
 def get_connections(
     _auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> list[IntegrationConnectionOut]:
-    return list_integration_connections(db)
+    return list_integration_connections(db, tenant_key=tenant_key)
 
 
 @router.post(
@@ -128,10 +141,15 @@ def get_connections(
 def upsert_connection(
     payload: IntegrationConnectionIn,
     auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> IntegrationConnectionOut:
     return upsert_integration_connection(
-        db, payload=payload, actor_id=auth.user.id, actor_role=auth.primary_role
+        db,
+        payload=payload,
+        actor_id=auth.user.id,
+        actor_role=auth.primary_role,
+        tenant_key=tenant_key,
     )
 
 
@@ -139,6 +157,7 @@ def upsert_connection(
 def sync_connection(
     provider_key: str,
     auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     return check_or_sync_integration(
@@ -146,6 +165,7 @@ def sync_connection(
         provider_key=provider_key,
         actor_id=auth.user.id,
         actor_role=auth.primary_role,
+        tenant_key=tenant_key,
     )
 
 
@@ -153,10 +173,14 @@ def sync_connection(
 def list_webhook_deliveries(
     limit: int = Query(default=50, ge=1, le=200),
     _auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> list[WebhookDeliveryOut]:
     rows = db.scalars(
-        select(WebhookDelivery).order_by(WebhookDelivery.received_at.desc()).limit(limit)
+        select(WebhookDelivery)
+        .where(WebhookDelivery.tenant_key == tenant_key)
+        .order_by(WebhookDelivery.received_at.desc())
+        .limit(limit)
     ).all()
     return [WebhookDeliveryOut.model_validate(r) for r in rows]
 
@@ -179,6 +203,7 @@ async def receive_webhook(
         signature_header=x_rolebridge_signature,
         timestamp_header=x_rolebridge_timestamp,
         delivery_id=x_rolebridge_delivery_id,
+        tenant_key=get_settings().organization_tenant_key,
     )
 
 
@@ -186,11 +211,12 @@ async def receive_webhook(
 def delete_connection(
     provider_key: str,
     _auth: AuthContext = Depends(require_roles(RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> None:
     db.execute(
         delete(IntegrationConnection).where(
-            IntegrationConnection.tenant_key == "default",
+            IntegrationConnection.tenant_key == tenant_key,
             IntegrationConnection.provider_key == provider_key,
         )
     )

@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.core.storage import LocalPrivateStorage
+from app.core.security import sanitize_spreadsheet_cell
+from app.core.storage import StorageBackend, StorageError, create_private_storage
 from app.models.data_workspace import DataExport, TalentRecord
 from app.models.identity import RoleName
 from app.modules.audit.service import record_audit_event
@@ -54,9 +55,10 @@ _SORTABLE_COLUMNS = {
 }
 
 
-def get_export_storage() -> LocalPrivateStorage:
-    return LocalPrivateStorage(
-        get_settings().data_export_storage_root,
+def get_export_storage() -> StorageBackend:
+    return create_private_storage(
+        kind="exports",
+        local_root=get_settings().data_export_storage_root,
         allowed_extensions=ALLOWED_EXPORT_FORMATS,
     )
 
@@ -299,9 +301,14 @@ def update_workspace_record(
     user_id: uuid.UUID,
     actor_role: str,
     payload: TalentRecordUpdateIn,
+    tenant_key: str = "default",
 ) -> TalentRecordOut:
     rec = db.scalar(
-        select(TalentRecord).where(TalentRecord.id == record_id, TalentRecord.deleted_at.is_(None))
+        select(TalentRecord).where(
+            TalentRecord.id == record_id,
+            TalentRecord.tenant_key == tenant_key,
+            TalentRecord.deleted_at.is_(None),
+        )
     )
     if rec is None:
         raise AppError(status.HTTP_404_NOT_FOUND, "RECORD_NOT_FOUND", "Talent record not found.")
@@ -397,6 +404,7 @@ def bulk_update_workspace_records(
     user_id: uuid.UUID,
     actor_role: str,
     payload: BulkUpdateIn,
+    tenant_key: str = "default",
 ) -> dict[str, Any]:
     alias_lookup = build_skill_alias_lookup(db)
     updated_count = 0
@@ -410,7 +418,9 @@ def bulk_update_workspace_records(
                 r.id: r
                 for r in db.scalars(
                     select(TalentRecord).where(
-                        TalentRecord.id.in_(ids), TalentRecord.deleted_at.is_(None)
+                        TalentRecord.id.in_(ids),
+                        TalentRecord.tenant_key == tenant_key,
+                        TalentRecord.deleted_at.is_(None),
                     )
                 ).all()
             }
@@ -476,6 +486,7 @@ def bulk_update_workspace_records(
             recs = db.scalars(
                 select(TalentRecord).where(
                     TalentRecord.id.in_(payload.record_ids),
+                    TalentRecord.tenant_key == tenant_key,
                     TalentRecord.deleted_at.is_(None),
                 )
             ).all()
@@ -624,10 +635,13 @@ def bulk_delete_workspace_records(
     user_id: uuid.UUID,
     actor_role: str,
     payload: BulkDeleteIn,
+    tenant_key: str = "default",
 ) -> dict[str, Any]:
     recs = db.scalars(
         select(TalentRecord).where(
-            TalentRecord.id.in_(payload.record_ids), TalentRecord.deleted_at.is_(None)
+            TalentRecord.id.in_(payload.record_ids),
+            TalentRecord.tenant_key == tenant_key,
+            TalentRecord.deleted_at.is_(None),
         )
     ).all()
     if not payload.confirm:
@@ -658,7 +672,7 @@ def execute_export_job(
     db: Session,
     *,
     export_id: uuid.UUID,
-    storage: LocalPrivateStorage | None = None,
+    storage: StorageBackend | None = None,
 ) -> DataExportOut:
     exp = db.get(DataExport, export_id)
     if exp is None:
@@ -732,6 +746,9 @@ def execute_export_job(
             d["extraction_confidence"] = r.extraction_confidence
         return d
 
+    def _spreadsheet_row_dict(r: TalentRecord) -> dict[str, Any]:
+        return {k: sanitize_spreadsheet_cell(v) for k, v in _row_dict(r).items()}
+
     row_count = 0
     try:
         if exp.export_format == "csv":
@@ -739,7 +756,7 @@ def execute_export_job(
                 writer = csv.DictWriter(fp, fieldnames=headers)
                 writer.writeheader()
                 for rec in db.scalars(stmt).yield_per(2000):
-                    writer.writerow(_row_dict(rec))
+                    writer.writerow(_spreadsheet_row_dict(rec))
                     row_count += 1
         elif exp.export_format == "jsonl":
             with tmp_path.open("w", encoding="utf-8") as fp:
@@ -762,7 +779,7 @@ def execute_export_job(
             ws = wb.create_sheet(title="RoleBridge_Export")
             ws.append(headers)
             for rec in db.scalars(stmt).yield_per(2000):
-                d = _row_dict(rec)
+                d = _spreadsheet_row_dict(rec)
                 ws.append([d[h] for h in headers])
                 row_count += 1
             wb.save(tmp_path)
@@ -775,8 +792,21 @@ def execute_export_job(
         exp.status = "COMPLETED"
         exp.completed_at = datetime.now(UTC)
         db.commit()
+    except StorageError as exc:
+        tmp_path.unlink(missing_ok=True)
+        exp.storage_key = None
+        exp.status = "FAILED"
+        exp.error_message = "Private storage persistence failed."
+        exp.completed_at = datetime.now(UTC)
+        db.commit()
+        raise AppError(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "EXPORT_STORAGE_FAILED",
+            "Failed to persist export file to private storage.",
+        ) from exc
     except Exception as exc:
         tmp_path.unlink(missing_ok=True)
+        exp.storage_key = None
         exp.status = "FAILED"
         exp.error_message = f"{type(exc).__name__}: {exc}"[:500]
         exp.completed_at = datetime.now(UTC)
@@ -794,7 +824,7 @@ def queue_export(
     actor_role: str,
     roles: set[str],
     payload: ExportRequestIn,
-    storage: LocalPrivateStorage,
+    storage: StorageBackend,
     tenant_key: str = "default",
 ) -> DataExportOut:
     # Restrict sensitive-field export (emails/confidence) strictly to ADMIN or RECRUITER
@@ -869,10 +899,16 @@ def download_export_bytes(
     user_id: uuid.UUID,
     actor_role: str,
     roles: set[str],
-    storage: LocalPrivateStorage,
+    storage: StorageBackend,
+    tenant_key: str = "default",
 ) -> tuple[bytes, str, str]:
     exp = db.get(DataExport, export_id)
-    if exp is None or exp.status != "COMPLETED" or not exp.storage_key:
+    if (
+        exp is None
+        or exp.tenant_key != tenant_key
+        or exp.status != "COMPLETED"
+        or not exp.storage_key
+    ):
         raise AppError(
             status.HTTP_404_NOT_FOUND, "EXPORT_NOT_READY", "Completed export file not found."
         )
@@ -883,7 +919,14 @@ def download_export_bytes(
             "You do not have permission to download this export.",
         )
 
-    raw = storage.read_bytes(exp.storage_key)
+    try:
+        raw = storage.read_bytes(exp.storage_key)
+    except StorageError as exc:
+        raise AppError(
+            status.HTTP_404_NOT_FOUND,
+            "EXPORT_UNAVAILABLE",
+            "Export file could not be retrieved from private storage.",
+        ) from exc
     record_audit_event(
         db,
         actor_id=user_id,

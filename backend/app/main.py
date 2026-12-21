@@ -37,12 +37,14 @@ def create_app() -> FastAPI:
     configure_logging()
     settings = get_settings()
 
+    enable_docs = settings.app_env != "production" or settings.expose_api_docs_in_production
     app = FastAPI(
         title="RoleBridge API",
         description="Evidence-Based Recruitment & Candidate Assessment Platform API",
         version="0.1.0",
-        docs_url=f"{settings.api_prefix}/docs",
-        openapi_url=f"{settings.api_prefix}/openapi.json",
+        docs_url=f"{settings.api_prefix}/docs" if enable_docs else None,
+        redoc_url=f"{settings.api_prefix}/redoc" if enable_docs else None,
+        openapi_url=f"{settings.api_prefix}/openapi.json" if enable_docs else None,
     )
 
     hosts = settings.allowed_host_list

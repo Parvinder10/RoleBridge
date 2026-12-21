@@ -16,37 +16,62 @@ def _parse_trusted_networks(entries: set[str]) -> tuple[_ProxyNetwork, ...]:
     networks: list[_ProxyNetwork] = []
     for entry in entries:
         try:
-            networks.append(ipaddress.ip_network(entry, strict=False))
+            net = ipaddress.ip_network(entry, strict=False)
         except ValueError:
             continue
+        min_prefix = 8 if net.version == 4 else 32
+        if net.prefixlen < min_prefix:
+            continue
+        networks.append(net)
     return tuple(networks)
+
+
+def _normalize_valid_ip(candidate: str) -> str | None:
+    cleaned = candidate.strip()
+    if not cleaned:
+        return None
+    try:
+        addr = ipaddress.ip_address(cleaned)
+    except ValueError:
+        host_part: str | None = None
+        if cleaned.startswith("[") and "]" in cleaned:
+            inner, _, rest = cleaned[1:].partition("]")
+            if not rest or (rest.startswith(":") and rest[1:].isdigit()):
+                host_part = inner
+        elif "." in cleaned and (cleaned.count(":") == 1 or cleaned.lower().startswith("::ffff:")):
+            maybe_host, _, maybe_port = cleaned.rpartition(":")
+            if maybe_port.isdigit():
+                host_part = maybe_host
+        if host_part is None:
+            return None
+        try:
+            addr = ipaddress.ip_address(host_part)
+        except ValueError:
+            return None
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    return str(addr)
 
 
 def _is_trusted_ip(ip_str: str, networks: tuple[_ProxyNetwork, ...]) -> bool:
     if not networks:
         return False
-    try:
-        addr = ipaddress.ip_address(ip_str)
-    except ValueError:
+    normalized = _normalize_valid_ip(ip_str)
+    if normalized is None:
         return False
+    addr = ipaddress.ip_address(normalized)
     return any(addr in net for net in networks)
-
-
-def _normalize_valid_ip(candidate: str) -> str | None:
-    try:
-        return str(ipaddress.ip_address(candidate.strip()))
-    except ValueError:
-        return None
 
 
 def get_client_ip(request: Request) -> str:
     """Resolve client IP without trusting X-Forwarded-For unless direct peer is trusted."""
-    direct_ip = request.client.host if request.client else "unknown"
+    raw_direct = request.client.host if request.client else "unknown"
+    direct_ip = _normalize_valid_ip(raw_direct) or raw_direct
     trusted_networks = _parse_trusted_networks(get_settings().trusted_proxy_ip_set)
     if not trusted_networks or not _is_trusted_ip(direct_ip, trusted_networks):
         return direct_ip
 
-    xff = request.headers.get("X-Forwarded-For", "")
+    xff = request.headers.get("X-Forwarded-For") or request.headers.get("x-forwarded-for") or ""
     if not xff:
         return direct_ip
 

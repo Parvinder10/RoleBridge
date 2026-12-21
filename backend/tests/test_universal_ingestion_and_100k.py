@@ -1,3 +1,4 @@
+import csv
 import io
 import json
 import struct
@@ -11,7 +12,7 @@ import openpyxl
 from sqlalchemy import delete, select
 
 from app.models.background_jobs import BackgroundJob
-from app.models.data_workspace import DataImport, EtlPipelineRun, TalentRecord
+from app.models.data_workspace import DataImport, DataImportRow, EtlPipelineRun, TalentRecord
 from app.models.identity import RoleName
 from app.modules.background_jobs.worker import process_one_job
 from app.modules.ingestion.service import execute_import_job, get_import_storage
@@ -471,3 +472,78 @@ def test_100k_row_synthetic_import_memory_pagination_and_export(client, db_sessi
     db_session.execute(delete(TalentRecord).where(TalentRecord.tenant_key == "bench100k"))
     db_session.commit()
     storage.delete(storage_key)
+
+
+def test_rejection_report_neutralizes_formulas_and_enforces_tenant_scope(
+    client, db_session
+) -> None:
+    rec = create_user_with_role(
+        db_session,
+        email="rec_rej_sec@example.com",
+        password="StrongPass!123",
+        role_name=RoleName.RECRUITER,
+    )
+    _login(client, rec.email, "StrongPass!123")
+
+    imp = DataImport(
+        id=uuid.uuid4(),
+        initiated_by=rec.id,
+        tenant_key="default",
+        original_filename="formulas.csv",
+        file_format="csv",
+        file_size_bytes=120,
+        sha256_checksum="1" * 64,
+        status="COMPLETED_WITH_ERRORS",
+        total_rows=1,
+    )
+    foreign_imp = DataImport(
+        id=uuid.uuid4(),
+        initiated_by=rec.id,
+        tenant_key="other_org",
+        original_filename="foreign.csv",
+        file_format="csv",
+        file_size_bytes=50,
+        sha256_checksum="2" * 64,
+        status="COMPLETED",
+        total_rows=0,
+    )
+    db_session.add_all([imp, foreign_imp])
+    db_session.flush()
+    db_session.add_all(
+        [
+            DataImportRow(
+                id=uuid.uuid4(),
+                import_id=imp.id,
+                row_number=1,
+                outcome="FAILED",
+                etl_stage="=CMD|' /C calc'!A0",
+                errors_json=[{"message": "+1+1"}],
+                raw_payload_json={"full_name": '  =HYPERLINK("http://evil")', "tag": "@SUM(1)"},
+            ),
+            DataImportRow(
+                id=uuid.uuid4(),
+                import_id=imp.id,
+                row_number=2,
+                outcome="FAILED",
+                etl_stage="  +2+2",
+                errors_json=[{"message": "bad"}],
+                raw_payload_json={"email": "safe@example.com"},
+            ),
+        ]
+    )
+    db_session.commit()
+
+    rep = client.get(f"/api/v1/imports/{imp.id}/rejection-report?fmt=csv")
+    assert rep.status_code == 200
+    rows = list(csv.DictReader(io.StringIO(rep.content.decode("utf-8"))))
+    assert len(rows) == 2
+    assert rows[0]["outcome"] == "FAILED"
+    assert rows[0]["etl_stage"].startswith("'=")
+    assert rows[0]["errors"] == '[{"message": "+1+1"}]'
+    assert rows[1]["etl_stage"] == "'  +2+2"
+
+    # Cross-tenant DB DataImport stays hidden (404)
+    assert client.get(f"/api/v1/imports/{foreign_imp.id}").status_code == 404
+    assert (
+        client.get(f"/api/v1/imports/{foreign_imp.id}/rejection-report?fmt=csv").status_code == 404
+    )

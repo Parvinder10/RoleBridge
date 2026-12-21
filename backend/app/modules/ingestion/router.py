@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, statu
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import AuthContext, require_roles
+from app.core.dependencies import AuthContext, require_roles, resolve_authorized_tenant
 from app.core.rate_limit import enforce_rate_limit
 from app.core.storage import StorageBackend
 from app.models.identity import RoleName
@@ -41,6 +41,7 @@ async def preview_import_upload(
     file: UploadFile = File(...),
     auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
     _rl: None = Depends(enforce_rate_limit("upload")),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_import_storage),
 ) -> ImportPreviewResponse:
@@ -50,6 +51,7 @@ async def preview_import_upload(
         actor_role=auth.primary_role,
         file=file,
         storage=storage,
+        tenant_key=tenant_key,
     )
 
 
@@ -58,10 +60,17 @@ def switch_import_sheet(
     import_id: UUID,
     sheet_name: str = Query(..., min_length=1, max_length=128),
     _auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_import_storage),
 ) -> ImportPreviewResponse:
-    return select_import_sheet(db, import_id=import_id, sheet_name=sheet_name, storage=storage)
+    return select_import_sheet(
+        db,
+        import_id=import_id,
+        sheet_name=sheet_name,
+        storage=storage,
+        tenant_key=tenant_key,
+    )
 
 
 @router.post("/imports/{import_id}/validate", response_model=ImportValidationSummary)
@@ -69,10 +78,17 @@ def dry_run_validate_import(
     import_id: UUID,
     config: ImportConfigIn,
     _auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_import_storage),
 ) -> ImportValidationSummary:
-    return validate_import_dataset(db, import_id=import_id, config=config, storage=storage)
+    return validate_import_dataset(
+        db,
+        import_id=import_id,
+        config=config,
+        storage=storage,
+        tenant_key=tenant_key,
+    )
 
 
 @router.post(
@@ -84,6 +100,7 @@ def execute_import(
     import_id: UUID,
     config: ImportConfigIn,
     auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_import_storage),
 ) -> DataImportOut:
@@ -94,6 +111,7 @@ def execute_import(
         actor_role=auth.primary_role,
         config=config,
         storage=storage,
+        tenant_key=tenant_key,
     )
 
 
@@ -101,6 +119,7 @@ def execute_import(
 def cancel_import_run(
     import_id: UUID,
     auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> DataImportOut:
     return cancel_import(
@@ -108,6 +127,7 @@ def cancel_import_run(
         import_id=import_id,
         user_id=auth.user.id,
         actor_role=auth.primary_role,
+        tenant_key=tenant_key,
     )
 
 
@@ -115,6 +135,7 @@ def cancel_import_run(
 def retry_import_failures(
     import_id: UUID,
     auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> DataImportOut:
     return retry_failed_import_rows(
@@ -122,6 +143,7 @@ def retry_import_failures(
         import_id=import_id,
         user_id=auth.user.id,
         actor_role=auth.primary_role,
+        tenant_key=tenant_key,
     )
 
 
@@ -132,9 +154,10 @@ def get_import_history(
     _auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> list[DataImportOut]:
-    return list_imports(db, limit=limit, offset=offset)
+    return list_imports(db, limit=limit, offset=offset, tenant_key=tenant_key)
 
 
 @router.get("/imports/{import_id}", response_model=DataImportOut)
@@ -143,9 +166,10 @@ def read_import_status(
     _auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> DataImportOut:
-    return get_import_detail(db, import_id=import_id)
+    return get_import_detail(db, import_id=import_id, tenant_key=tenant_key)
 
 
 @router.get("/imports/{import_id}/rows", response_model=list[DataImportRowOut])
@@ -157,9 +181,17 @@ def read_import_rows(
     _auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> list[DataImportRowOut]:
-    return list_import_rows(db, import_id=import_id, outcome=outcome, limit=limit, offset=offset)
+    return list_import_rows(
+        db,
+        import_id=import_id,
+        outcome=outcome,
+        limit=limit,
+        offset=offset,
+        tenant_key=tenant_key,
+    )
 
 
 @router.get("/imports/{import_id}/rejection-report")
@@ -169,9 +201,12 @@ def download_rejection_report(
     _auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> Response:
-    content, media_type, filename = build_rejection_report(db, import_id=import_id, fmt=fmt)
+    content, media_type, filename = build_rejection_report(
+        db, import_id=import_id, fmt=fmt, tenant_key=tenant_key
+    )
     return Response(
         content=content,
         media_type=media_type,
@@ -187,6 +222,7 @@ def read_etl_analytics(
     _auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> EtlAnalyticsOut:
-    return get_etl_analytics(db)
+    return get_etl_analytics(db, tenant_key=tenant_key)

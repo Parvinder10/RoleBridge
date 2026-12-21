@@ -62,7 +62,7 @@ flowchart TB
 
 ## 2. Technology Stack & Justification
 
-| Layer | Choice | Why (Trade-offs & Student-Team Fit) |
+| Layer | Choice | Why (Trade-offs & Engineering Fit) |
 |---|---|---|
 | Frontend | Next.js (App Router), React, TypeScript | Strong typing, SSR/CSR flexibility, easy form validation & audio MediaRecorder integration. |
 | Backend API | Python 3.12, FastAPI, Pydantic v2 | Unified language with AI/ML/PDF libraries; automatic OpenAPI schema generation; strict request/response validation. |
@@ -108,7 +108,7 @@ Inside `backend/app/`:
 
 1. **PostgreSQL `background_jobs` Queue with Leases instead of Redis/Celery/Kafka:**
    - *Benefit:* Zero extra infrastructure services to deploy, monitor, or secure; transactional enqueueing (job row committed in same DB transaction as upload). Supports worker leases (`locked_by`, `lease_expires_at`) for crash recovery, `idempotency_key` deduplication, exponential backoff retries, `dead_letter` handling, and SQL-queryable job/error observability.
-   - *Trade-off:* Lower max throughput than Kafka (~hundreds of jobs/sec), which is more than sufficient for a recruitment platform at student/SMB scale.
+   - *Trade-off:* Lower max throughput than Kafka (~hundreds of jobs/sec), which is well suited for a recruitment platform at SMB and mid-market scale.
 2. **Deterministic Eligibility Separated from AI Ranking & Prompt-Injection Defense:**
    - *Benefit:* Guarantees reproducible, auditable `ELIGIBLE` / `NOT_ELIGIBLE` / `INSUFFICIENT_EVIDENCE` outcomes without LLM hallucination. Extraction is strictly isolated from eligibility and ranking; because XML delimiters/nonces alone are insufficient against prompt injection, all LLM outputs must pass strict Pydantic schemas and post-extraction evidence anchoring against raw document text.
    - *Trade-off:* Requires structured extraction to be accurate and human-correctable; mitigated by `INSUFFICIENT_EVIDENCE` fallback and candidate review UI.

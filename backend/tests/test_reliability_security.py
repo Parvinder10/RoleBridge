@@ -123,7 +123,6 @@ def test_trusted_proxy_ip_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("TRUSTED_PROXY_IPS", raising=False)
         get_settings.cache_clear()
 
-
     # Trusted proxy CIDR resolves right-most untrusted valid hop and rejects malformed values
     monkeypatch.setenv("TRUSTED_PROXY_IPS", "10.0.0.0/8, 172.16.0.0/12")
     get_settings.cache_clear()
@@ -349,3 +348,96 @@ def test_db_pool_timeout_config_and_container_hardening(
     assert "USER nextjs" in frontend_df
     assert "migrate:" in compose_yml
     assert "condition: service_completed_successfully" in compose_yml
+
+
+def test_production_openapi_disabled_and_proxy_cidr_bounds(monkeypatch) -> None:
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+    from app.core.network import validate_external_http_url
+
+    prod_env = {
+        "APP_ENV": "production",
+        "APP_SECRET_KEY": "c" * 64,
+        "DATABASE_URL": "postgresql+psycopg://user:secret@db.example:5432/rolebridge",
+        "COOKIE_SECURE": "true",
+        "CORS_ORIGINS": "https://app.example.com",
+        "ALLOWED_HOSTS": "testserver",
+        "STORAGE_BACKEND": "supabase",
+        "SUPABASE_URL": "https://proj.supabase.co",
+        "SUPABASE_SERVICE_ROLE_KEY": "service-role-secret",
+    }
+    for k, v in prod_env.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("EXPOSE_API_DOCS_IN_PRODUCTION", raising=False)
+    get_settings.cache_clear()
+    try:
+        prod_app = create_app()
+        with TestClient(prod_app, base_url="https://testserver") as prod_client:
+            assert prod_client.get("/api/v1/docs").status_code == 404
+            assert prod_client.get("/api/v1/redoc").status_code == 404
+            assert prod_client.get("/api/v1/openapi.json").status_code == 404
+
+        monkeypatch.setenv("EXPOSE_API_DOCS_IN_PRODUCTION", "true")
+        get_settings.cache_clear()
+        docs_app = create_app()
+        with TestClient(docs_app, base_url="https://testserver") as docs_client:
+            assert docs_client.get("/api/v1/docs").status_code == 200
+            assert docs_client.get("/api/v1/openapi.json").status_code == 200
+    finally:
+        for k in (*prod_env.keys(), "EXPOSE_API_DOCS_IN_PRODUCTION"):
+            monkeypatch.delenv(k, raising=False)
+        get_settings.cache_clear()
+
+    # Overly broad or malformed trusted proxy CIDRs must fail Settings validation
+    for bad_cidr in ("0.0.0.0/0", "::/0", "10.0.0.0/4", "not-a-cidr"):
+        with pytest.raises(ValidationError):
+            Settings(trusted_proxy_ips=bad_cidr)
+
+    # IPv4-mapped IPv6 proxy peers and X-Forwarded-For tokens resolve cleanly
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "10.0.0.0/8")
+    get_settings.cache_clear()
+    try:
+        mapped_req = SimpleNamespace(
+            client=SimpleNamespace(host="::ffff:10.0.0.42"),
+            headers={"x-forwarded-for": "::ffff:198.51.100.77:54321, 10.0.0.42"},
+        )
+        assert get_client_ip(mapped_req) == "198.51.100.77"
+    finally:
+        monkeypatch.delenv("TRUSTED_PROXY_IPS", raising=False)
+        get_settings.cache_clear()
+
+    # SSRF guard unwraps IPv4-mapped IPv6 loopback/private addresses
+    for bad_url in (
+        "http://[::ffff:127.0.0.1]:8080/hook",
+        "http://[::ffff:169.254.169.254]/latest/meta-data",
+    ):
+        with pytest.raises(ValueError, match="forbidden"):
+            validate_external_http_url(bad_url)
+
+    # Production settings start cleanly when DEMO_LOGIN_ENABLED=false
+    safe_prod = Settings(
+        app_env="production",
+        app_secret_key="d" * 64,
+        database_url="postgresql+psycopg://user:secret@db.example:5432/rolebridge",
+        cookie_secure=True,
+        cors_origins="https://rolebridge-orcin.vercel.app",
+        allowed_hosts="rolebridge-api.onrender.com",
+        storage_backend="supabase",
+        supabase_url="https://proj.supabase.co",
+        supabase_service_role_key="service-role-secret",
+        demo_login_enabled=False,
+        allow_demo_login_in_production=False,
+    )
+    assert safe_prod.demo_login_enabled is False
+
+    # Invalid ORGANIZATION_TENANT_KEY is rejected across all environments
+    with pytest.raises(ValidationError):
+        Settings(organization_tenant_key="bad key!")
+
+    # Additional spreadsheet whitespace/control prefixes are neutralized cleanly
+    from app.core.security import sanitize_spreadsheet_cell
+
+    assert sanitize_spreadsheet_cell("\x0b=1+1") == "'\x0b=1+1"
+    assert sanitize_spreadsheet_cell("\u00a0=CMD") == "'\u00a0=CMD"
+    assert sanitize_spreadsheet_cell(-42) == -42

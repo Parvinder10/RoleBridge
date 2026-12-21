@@ -1,14 +1,12 @@
-import re
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import AuthContext, require_roles
-from app.core.errors import AppError
+from app.core.dependencies import AuthContext, require_roles, resolve_authorized_tenant
 from app.core.rate_limit import enforce_rate_limit
 from app.models.identity import RoleName
 from app.models.mlops import AiHumanFeedback
@@ -37,25 +35,10 @@ from app.schemas.mlops import (
 
 router = APIRouter(prefix="/mlops", tags=["ai-evaluation-mlops"])
 
-_TENANT_RE = re.compile(r"^[a-z0-9_-]{1,64}$")
-
-
-def _resolve_tenant(x_tenant_key: str | None = Header(default=None)) -> str:
-    if not x_tenant_key or not x_tenant_key.strip():
-        return "default"
-    val = x_tenant_key.strip()
-    if not _TENANT_RE.match(val):
-        raise AppError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "INVALID_TENANT_KEY",
-            "X-Tenant-Key must match ^[a-z0-9_-]{1,64}$.",
-        )
-    return val
-
 
 @router.get("/overview", response_model=MLOpsOverviewOut)
 def get_overview(
-    tenant_key: str = Depends(_resolve_tenant),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     _auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
@@ -66,7 +49,7 @@ def get_overview(
 
 @router.get("/datasets", response_model=list[AiEvaluationDatasetOut])
 def get_datasets(
-    tenant_key: str = Depends(_resolve_tenant),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     _auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
@@ -83,7 +66,7 @@ def get_datasets(
 )
 def register_dataset(
     payload: AiEvaluationDatasetCreateIn,
-    tenant_key: str = Depends(_resolve_tenant),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
@@ -96,7 +79,7 @@ def register_dataset(
 def get_runs(
     eval_type: str | None = Query(default=None),
     limit: int = Query(default=30, ge=1, le=200),
-    tenant_key: str = Depends(_resolve_tenant),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     _auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
@@ -112,7 +95,7 @@ def get_runs(
 )
 def run_evaluation(
     payload: ExecuteEvalRunIn,
-    tenant_key: str = Depends(_resolve_tenant),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
@@ -131,7 +114,7 @@ def run_evaluation(
 @router.get("/invocations", response_model=list[ModelInvocationLogOut])
 def get_invocations(
     limit: int = Query(default=50, ge=1, le=200),
-    tenant_key: str = Depends(_resolve_tenant),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     _auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
@@ -143,7 +126,7 @@ def get_invocations(
 @router.post("/providers/probe")
 def probe_provider(
     payload: ProviderProbeIn,
-    tenant_key: str = Depends(_resolve_tenant),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
@@ -162,7 +145,7 @@ def probe_provider(
 @router.get("/feedback", response_model=list[AiHumanFeedbackOut])
 def list_feedback(
     limit: int = Query(default=50, ge=1, le=200),
-    tenant_key: str = Depends(_resolve_tenant),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     _auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
@@ -184,7 +167,7 @@ def list_feedback(
 )
 def create_feedback(
     payload: AiHumanFeedbackCreateIn,
-    tenant_key: str = Depends(_resolve_tenant),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
@@ -203,7 +186,7 @@ def create_feedback(
 def decide_feedback(
     feedback_id: UUID,
     payload: AiHumanFeedbackReviewIn,
-    tenant_key: str = Depends(_resolve_tenant),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     auth: AuthContext = Depends(require_roles(RoleName.REVIEWER, RoleName.ADMIN)),
     db: Session = Depends(get_db),
 ) -> AiHumanFeedbackOut:

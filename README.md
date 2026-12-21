@@ -7,9 +7,9 @@ RoleBridge is a recruitment platform designed to make candidate evaluation struc
 
 - **Web Application (Vercel):** [https://rolebridge-orcin.vercel.app](https://rolebridge-orcin.vercel.app)
 - **Backend API Readiness (Render):** [https://rolebridge-api.onrender.com/api/v1/health/ready](https://rolebridge-api.onrender.com/api/v1/health/ready)
-- **Interactive API Docs (Swagger/OpenAPI):** [https://rolebridge-api.onrender.com/api/v1/docs](https://rolebridge-api.onrender.com/api/v1/docs)
+- **Interactive API Docs (Swagger/OpenAPI):** Disabled by default in production (`EXPOSE_API_DOCS_IN_PRODUCTION=false`); available locally at `http://localhost:8000/api/v1/docs` in development.
 
-> **Live Environment Topology:** The live deployment runs the Next.js frontend on **Vercel**, the FastAPI service (`rolebridge-api`) as a single-instance **Render Free Docker Web Service**, and **Supabase Free Plan** for PostgreSQL 16 + `pgvector` and private object storage (`rolebridge-private`). Non-admin **Demo Login** (`Recruiter & Reviewer` or `Candidate`) is available on `/login` (`DEMO_LOGIN_ENABLED=true`, never granting `ADMIN`). No dedicated Render background worker service is running on the free tier; synchronous API fallbacks handle interactive workflows while async queue jobs require a separate worker process (see [Current Limitations & Constraints](#8-data-sources-operational-constraints--known-limitations)).
+> **Live Environment Topology:** The live deployment runs the Next.js frontend on **Vercel** (Root Directory `frontend`), the FastAPI service (`rolebridge-api`) as a single-instance **Render Free Docker Web Service**, and **Supabase Free Plan** for PostgreSQL 16 + `pgvector` and private object storage (`rolebridge-private`). Non-admin **Demo Login** (`Recruiter & Reviewer` or `Candidate`) is disabled by default in production (`DEMO_LOGIN_ENABLED=false`, `ALLOW_DEMO_LOGIN_IN_PRODUCTION=false`) and should only be enabled against isolated synthetic-only evaluation databases (never granting `ADMIN`). No dedicated Render background worker service is running on the free tier; synchronous API fallbacks handle interactive workflows while async queue jobs require a separate worker process (see [Current Limitations & Constraints](#8-data-sources-operational-constraints--known-limitations)).
 
 ---
 
@@ -35,8 +35,8 @@ flowchart TB
 - **Frontend:** Next.js 15, React 19, TypeScript (`frontend/`).
 - **Backend API & Worker:** Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2.x, Alembic (`backend/`).
 - **Database:** PostgreSQL 16 with `pgvector` extension (`VECTOR(384)` HNSW index and PostgreSQL `tsvector` GIN full-text index).
-- **Authentication & Security:** Argon2id password hashing, server-side sessions (`HttpOnly` cookies), `X-CSRF-Token` validation, trusted host enforcement, SSRF URL validation, per-IP sliding-window rate limiting, login brute-force backoff, and append-only `audit_events`.
-- **Storage:** Pluggable `StorageBackend` supporting `LocalPrivateStorage` (development) and `SupabasePrivateStorage` (private REST object storage, zero public URLs).
+- **Authentication & Security:** Argon2id password hashing, server-side sessions (`HttpOnly` cookies), `X-CSRF-Token` validation, strict server-authoritative single-organization scope (`ORGANIZATION_TENANT_KEY`, rejecting cross-tenant `X-Tenant-Key` switching), production OpenAPI/Swagger gating (`EXPOSE_API_DOCS_IN_PRODUCTION=false`), browser `Content-Security-Policy` headers, CSV/XLSX formula-injection neutralization across workspace and rejection-report exports, trusted host enforcement, SSRF URL validation, per-IP sliding-window rate limiting, login brute-force backoff, and append-only `audit_events`.
+- **Storage:** Pluggable `StorageBackend` supporting `LocalPrivateStorage` (development) and `SupabasePrivateStorage` (private REST object storage, zero public URLs) across resumes, voice audio, bulk dataset imports, and generated workspace exports.
 
 Detailed technical references:
 - [System Architecture](docs/SYSTEM_ARCHITECTURE.md)
@@ -104,7 +104,7 @@ See [.env.example](.env.example) for configuration defaults (`COOKIE_SECURE=fals
 
 ## 6. Deployment & Operations
 
-RoleBridge ships deployment templates for **Supabase** (PostgreSQL + `pgvector` and private object storage), **Render** ([render.yaml](render.yaml)), and **Vercel** ([frontend/vercel.json](frontend/vercel.json)). Full environment requirements, storage configuration, migration release steps, health monitoring, and backup/restore/rollback procedures are documented in [Deployment & Operations Runbook](docs/DEPLOYMENT_RUNBOOK.md).
+RoleBridge ships deployment templates for **Supabase** (PostgreSQL + `pgvector` and private object storage), **Render** ([render.yaml](render.yaml)), and **Vercel** ([frontend/vercel.json](frontend/vercel.json), configured with Vercel Root Directory set to `frontend`). Full environment requirements, storage configuration, production demo/OpenAPI safety guards, migration release steps, health monitoring, and backup/restore/rollback procedures are documented in [Deployment & Operations Runbook](docs/DEPLOYMENT_RUNBOOK.md).
 
 ---
 

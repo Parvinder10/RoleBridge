@@ -368,3 +368,85 @@ def test_demo_login_respects_config_and_forbids_admin(
         for key in ("DEMO_LOGIN_ENABLED", "DEMO_RECRUITER_EMAIL", "DEMO_CANDIDATE_EMAIL"):
             monkeypatch.delenv(key, raising=False)
         get_settings.cache_clear()
+
+
+def test_demo_login_production_guard_and_cross_tenant_rejection(
+    client: TestClient, db_session: Session, monkeypatch
+) -> None:
+    from app.core.rate_limit import rate_limiter
+
+    rate_limiter.clear()
+
+    # Production settings reject DEMO_LOGIN_ENABLED=true without explicit opt-in flag
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="production",
+            app_secret_key="b" * 64,
+            database_url="postgresql+psycopg://user:secret@db.example:5432/rolebridge",
+            cookie_secure=True,
+            cors_origins="https://app.example.com",
+            allowed_hosts="api.example.com",
+            storage_backend="supabase",
+            supabase_url="https://proj.supabase.co",
+            supabase_service_role_key="service-role-secret",
+            demo_login_enabled=True,
+            allow_demo_login_in_production=False,
+        )
+
+    # Even if demo_login_enabled=True in production without allow_demo_login_in_production,
+    # runtime endpoints deny demo sessions and config reports disabled.
+    prod_settings = Settings.model_construct(
+        app_env="production",
+        app_secret_key="b" * 64,
+        database_url="postgresql+psycopg://user:secret@db.example:5432/rolebridge",
+        cookie_secure=True,
+        cors_origins="https://app.example.com",
+        allowed_hosts="testserver",
+        storage_backend="supabase",
+        supabase_url="https://proj.supabase.co",
+        supabase_service_role_key="service-role-secret",
+        demo_login_enabled=True,
+        allow_demo_login_in_production=False,
+        organization_tenant_key="default",
+        demo_recruiter_email="demo.recruiter@rolebridge.demo",
+        demo_candidate_email="demo.candidate@rolebridge.demo",
+    )
+    monkeypatch.setattr("app.modules.auth.service.get_settings", lambda: prod_settings)
+    assert client.get("/api/v1/auth/demo-config").json()["demo_login_enabled"] is False
+    denied = client.post("/api/v1/auth/demo-login", json={"role": "recruiter"})
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "DEMO_LOGIN_DISABLED"
+
+    # Mismatched client X-Tenant-Key headers are rejected globally (403 CROSS_TENANT_ACCESS_DENIED)
+    rec = create_user_with_role(
+        db_session,
+        email="rec.tenant@example.com",
+        password="StrongPassword123!",
+        role_name=RoleName.RECRUITER,
+    )
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": rec.email, "password": "StrongPassword123!"},
+    )
+    assert login.status_code == 200
+    csrf = login.cookies.get("rb_csrf")
+
+    for method, url, payload in (
+        ("GET", "/api/v1/jobs", None),
+        ("GET", "/api/v1/workspace/records", None),
+        ("GET", "/api/v1/integrations/contracts", None),
+        ("GET", "/api/v1/imports", None),
+        ("GET", "/api/v1/mlops/overview", None),
+        ("POST", "/api/v1/search/candidates", {"query": "Python", "mode": "lexical"}),
+    ):
+        headers = {"X-Tenant-Key": "other_org"}
+        if method == "POST":
+            headers["X-CSRF-Token"] = csrf
+        resp = client.request(method, url, headers=headers, json=payload)
+        assert resp.status_code == 403, f"Expected 403 on {url}, got {resp.status_code}"
+        assert resp.json()["error"]["code"] == "CROSS_TENANT_ACCESS_DENIED"
+
+    assert (
+        client.get("/api/v1/workspace/records", headers={"X-Tenant-Key": "default"}).status_code
+        == 200
+    )

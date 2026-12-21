@@ -4,7 +4,12 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import AuthContext, get_current_auth, require_roles
+from app.core.dependencies import (
+    AuthContext,
+    get_current_auth,
+    require_roles,
+    resolve_authorized_tenant,
+)
 from app.models.identity import RoleName
 from app.modules.audit.service import record_audit_event
 from app.modules.talent_graph.service import (
@@ -29,9 +34,10 @@ router = APIRouter(prefix="/talent-graph", tags=["talent-graph"])
 def sync_graph(
     limit_records: int = Query(default=5000, ge=10, le=100000),
     auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> GraphSyncResponse:
-    res = sync_full_talent_graph(db, limit_records=limit_records)
+    res = sync_full_talent_graph(db, limit_records=limit_records, tenant_key=tenant_key)
     record_audit_event(
         db,
         actor_id=auth.user.id,
@@ -49,6 +55,7 @@ def sync_graph(
 def read_subject_graph_profile(
     subject_id: UUID,
     auth: AuthContext = Depends(get_current_auth),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> SubjectGraphProfileOut:
     return get_subject_graph_profile(
@@ -56,6 +63,7 @@ def read_subject_graph_profile(
         subject_id=subject_id,
         user_id=auth.user.id,
         roles=auth.roles,
+        tenant_key=tenant_key,
     )
 
 

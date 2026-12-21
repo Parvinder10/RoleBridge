@@ -200,8 +200,15 @@ def assign_role_to_user(
     return _build_user_out(db, target_user)
 
 
+def _demo_active_for_env() -> bool:
+    settings = get_settings()
+    if not settings.demo_login_enabled:
+        return False
+    return settings.app_env != "production" or settings.allow_demo_login_in_production
+
+
 def get_demo_config() -> DemoConfigOut:
-    enabled = get_settings().demo_login_enabled
+    enabled = _demo_active_for_env()
     return DemoConfigOut(
         demo_login_enabled=enabled,
         roles=["recruiter", "candidate"] if enabled else [],
@@ -215,7 +222,7 @@ def demo_login(
     client_ip: str = "unknown",
 ) -> tuple[AuthResponse, str]:
     settings = get_settings()
-    if not settings.demo_login_enabled:
+    if not _demo_active_for_env():
         raise AppError(
             status.HTTP_403_FORBIDDEN,
             "DEMO_LOGIN_DISABLED",

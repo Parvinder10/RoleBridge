@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
@@ -47,3 +48,23 @@ def generate_csrf_token() -> str:
 def session_expiry_utc() -> datetime:
     ttl = get_settings().session_ttl_seconds
     return datetime.now(UTC) + timedelta(seconds=ttl)
+
+
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n", "\x0b", "\x0c")
+
+
+def sanitize_spreadsheet_cell(value: Any) -> Any:
+    """Neutralize spreadsheet formula triggers in CSV/XLSX cells while preserving numbers."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, (int, float)):
+        return value
+    text_val = str(value)
+    if not text_val:
+        return ""
+    stripped = text_val.lstrip()
+    if text_val.startswith(_FORMULA_PREFIXES) or stripped.startswith(("=", "+", "-", "@")):
+        return f"'{text_val}"
+    return text_val

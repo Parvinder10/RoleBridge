@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.security import sanitize_spreadsheet_cell
 from app.core.storage import (
     LocalPrivateStorage,
     StorageBackend,
@@ -211,9 +212,10 @@ def select_import_sheet(
     import_id: uuid.UUID,
     sheet_name: str,
     storage: StorageBackend,
+    tenant_key: str = "default",
 ) -> ImportPreviewResponse:
     imp = db.get(DataImport, import_id)
-    if imp is None or not imp.storage_key:
+    if imp is None or imp.tenant_key != tenant_key or not imp.storage_key:
         raise AppError(status.HTTP_404_NOT_FOUND, "IMPORT_NOT_FOUND", "Import record not found.")
 
     with _open_import_file(storage, imp.storage_key, imp.file_format) as stored_path:
@@ -248,9 +250,10 @@ def validate_import_dataset(
     config: ImportConfigIn,
     storage: StorageBackend,
     sample_limit: int = 500,
+    tenant_key: str = "default",
 ) -> ImportValidationSummary:
     imp = db.get(DataImport, import_id)
-    if imp is None or not imp.storage_key:
+    if imp is None or imp.tenant_key != tenant_key or not imp.storage_key:
         raise AppError(status.HTTP_404_NOT_FOUND, "IMPORT_NOT_FOUND", "Import record not found.")
 
     mapping = config.mapping or dict(imp.mapping_json or {})
@@ -837,9 +840,10 @@ def queue_import_execution(
     actor_role: str,
     config: ImportConfigIn,
     storage: StorageBackend,
+    tenant_key: str = "default",
 ) -> DataImportOut:
     imp = db.get(DataImport, import_id)
-    if imp is None or not imp.storage_key:
+    if imp is None or imp.tenant_key != tenant_key or not imp.storage_key:
         raise AppError(status.HTTP_404_NOT_FOUND, "IMPORT_NOT_FOUND", "Import record not found.")
 
     if config.mapping:
@@ -888,9 +892,10 @@ def cancel_import(
     import_id: uuid.UUID,
     user_id: uuid.UUID,
     actor_role: str,
+    tenant_key: str = "default",
 ) -> DataImportOut:
     imp = db.get(DataImport, import_id)
-    if imp is None:
+    if imp is None or imp.tenant_key != tenant_key:
         raise AppError(status.HTTP_404_NOT_FOUND, "IMPORT_NOT_FOUND", "Import record not found.")
     if imp.status in {"COMPLETED", "COMPLETED_WITH_ERRORS", "FAILED"}:
         raise AppError(
@@ -919,9 +924,10 @@ def retry_failed_import_rows(
     import_id: uuid.UUID,
     user_id: uuid.UUID,
     actor_role: str,
+    tenant_key: str = "default",
 ) -> DataImportOut:
     imp = db.get(DataImport, import_id)
-    if imp is None:
+    if imp is None or imp.tenant_key != tenant_key:
         raise AppError(status.HTTP_404_NOT_FOUND, "IMPORT_NOT_FOUND", "Import record not found.")
 
     failed_rows = db.scalars(
@@ -994,16 +1000,24 @@ def retry_failed_import_rows(
     return _to_import_out(imp)
 
 
-def list_imports(db: Session, *, limit: int = 50, offset: int = 0) -> list[DataImportOut]:
+def list_imports(
+    db: Session, *, limit: int = 50, offset: int = 0, tenant_key: str = "default"
+) -> list[DataImportOut]:
     rows = db.scalars(
-        select(DataImport).order_by(DataImport.created_at.desc()).offset(offset).limit(limit)
+        select(DataImport)
+        .where(DataImport.tenant_key == tenant_key)
+        .order_by(DataImport.created_at.desc())
+        .offset(offset)
+        .limit(limit)
     ).all()
     return [_to_import_out(r) for r in rows]
 
 
-def get_import_detail(db: Session, *, import_id: uuid.UUID) -> DataImportOut:
+def get_import_detail(
+    db: Session, *, import_id: uuid.UUID, tenant_key: str = "default"
+) -> DataImportOut:
     imp = db.get(DataImport, import_id)
-    if imp is None:
+    if imp is None or imp.tenant_key != tenant_key:
         raise AppError(status.HTTP_404_NOT_FOUND, "IMPORT_NOT_FOUND", "Import record not found.")
     return _to_import_out(imp)
 
@@ -1015,7 +1029,11 @@ def list_import_rows(
     outcome: str | None = None,
     limit: int = 50,
     offset: int = 0,
+    tenant_key: str = "default",
 ) -> list[DataImportRowOut]:
+    imp = db.get(DataImport, import_id)
+    if imp is None or imp.tenant_key != tenant_key:
+        raise AppError(status.HTTP_404_NOT_FOUND, "IMPORT_NOT_FOUND", "Import record not found.")
     stmt = (
         select(DataImportRow)
         .where(DataImportRow.import_id == import_id)
@@ -1044,8 +1062,11 @@ def list_import_rows(
 
 
 def build_rejection_report(
-    db: Session, *, import_id: uuid.UUID, fmt: str = "csv"
+    db: Session, *, import_id: uuid.UUID, fmt: str = "csv", tenant_key: str = "default"
 ) -> tuple[bytes, str, str]:
+    imp = db.get(DataImport, import_id)
+    if imp is None or imp.tenant_key != tenant_key:
+        raise AppError(status.HTTP_404_NOT_FOUND, "IMPORT_NOT_FOUND", "Import record not found.")
     rows = db.scalars(
         select(DataImportRow)
         .where(DataImportRow.import_id == import_id)
@@ -1076,41 +1097,68 @@ def build_rejection_report(
     for r in rows:
         writer.writerow(
             [
-                r.row_number,
-                r.outcome,
-                r.etl_stage,
-                json.dumps(r.errors_json),
-                json.dumps(r.raw_payload_json),
+                sanitize_spreadsheet_cell(r.row_number),
+                sanitize_spreadsheet_cell(r.outcome),
+                sanitize_spreadsheet_cell(r.etl_stage),
+                sanitize_spreadsheet_cell(json.dumps(r.errors_json)),
+                sanitize_spreadsheet_cell(json.dumps(r.raw_payload_json)),
             ]
         )
     return buf.getvalue().encode("utf-8"), "text/csv", f"rejection_{import_id}.csv"
 
 
-def get_etl_analytics(db: Session) -> EtlAnalyticsOut:
-    total_imports = int(db.scalar(select(func.count(DataImport.id))) or 0)
+def get_etl_analytics(db: Session, *, tenant_key: str = "default") -> EtlAnalyticsOut:
+    total_imports = int(
+        db.scalar(select(func.count(DataImport.id)).where(DataImport.tenant_key == tenant_key)) or 0
+    )
     completed_imports = int(
         db.scalar(
             select(func.count(DataImport.id)).where(
-                DataImport.status.in_(("COMPLETED", "COMPLETED_WITH_ERRORS"))
+                DataImport.tenant_key == tenant_key,
+                DataImport.status.in_(("COMPLETED", "COMPLETED_WITH_ERRORS")),
             )
         )
         or 0
     )
     failed_imports = int(
-        db.scalar(select(func.count(DataImport.id)).where(DataImport.status == "FAILED")) or 0
+        db.scalar(
+            select(func.count(DataImport.id)).where(
+                DataImport.tenant_key == tenant_key, DataImport.status == "FAILED"
+            )
+        )
+        or 0
     )
     cancelled_imports = int(
-        db.scalar(select(func.count(DataImport.id)).where(DataImport.status == "CANCELLED")) or 0
+        db.scalar(
+            select(func.count(DataImport.id)).where(
+                DataImport.tenant_key == tenant_key, DataImport.status == "CANCELLED"
+            )
+        )
+        or 0
     )
-    total_dups = int(db.scalar(select(func.coalesce(func.sum(DataImport.duplicate_rows), 0))) or 0)
+    total_dups = int(
+        db.scalar(
+            select(func.coalesce(func.sum(DataImport.duplicate_rows), 0)).where(
+                DataImport.tenant_key == tenant_key
+            )
+        )
+        or 0
+    )
 
     total_recs = int(
-        db.scalar(select(func.count(TalentRecord.id)).where(TalentRecord.deleted_at.is_(None))) or 0
+        db.scalar(
+            select(func.count(TalentRecord.id)).where(
+                TalentRecord.tenant_key == tenant_key, TalentRecord.deleted_at.is_(None)
+            )
+        )
+        or 0
     )
     active_recs = int(
         db.scalar(
             select(func.count(TalentRecord.id)).where(
-                TalentRecord.deleted_at.is_(None), TalentRecord.record_status == "ACTIVE"
+                TalentRecord.tenant_key == tenant_key,
+                TalentRecord.deleted_at.is_(None),
+                TalentRecord.record_status == "ACTIVE",
             )
         )
         or 0
@@ -1118,7 +1166,9 @@ def get_etl_analytics(db: Session) -> EtlAnalyticsOut:
     inc_recs = int(
         db.scalar(
             select(func.count(TalentRecord.id)).where(
-                TalentRecord.deleted_at.is_(None), TalentRecord.record_status == "INCOMPLETE"
+                TalentRecord.tenant_key == tenant_key,
+                TalentRecord.deleted_at.is_(None),
+                TalentRecord.record_status == "INCOMPLETE",
             )
         )
         or 0
@@ -1126,7 +1176,9 @@ def get_etl_analytics(db: Session) -> EtlAnalyticsOut:
     rev_recs = int(
         db.scalar(
             select(func.count(TalentRecord.id)).where(
-                TalentRecord.deleted_at.is_(None), TalentRecord.record_status == "NEEDS_REVIEW"
+                TalentRecord.tenant_key == tenant_key,
+                TalentRecord.deleted_at.is_(None),
+                TalentRecord.record_status == "NEEDS_REVIEW",
             )
         )
         or 0
@@ -1134,7 +1186,7 @@ def get_etl_analytics(db: Session) -> EtlAnalyticsOut:
     avg_comp = float(
         db.scalar(
             select(func.coalesce(func.avg(TalentRecord.completeness_score), 0.0)).where(
-                TalentRecord.deleted_at.is_(None)
+                TalentRecord.tenant_key == tenant_key, TalentRecord.deleted_at.is_(None)
             )
         )
         or 0.0
@@ -1142,7 +1194,7 @@ def get_etl_analytics(db: Session) -> EtlAnalyticsOut:
     avg_conf = float(
         db.scalar(
             select(func.coalesce(func.avg(TalentRecord.extraction_confidence), 0.0)).where(
-                TalentRecord.deleted_at.is_(None)
+                TalentRecord.tenant_key == tenant_key, TalentRecord.deleted_at.is_(None)
             )
         )
         or 0.0

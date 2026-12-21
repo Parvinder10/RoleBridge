@@ -5,8 +5,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import AuthContext, require_roles
-from app.core.storage import LocalPrivateStorage
+from app.core.dependencies import AuthContext, require_roles, resolve_authorized_tenant
+from app.core.storage import StorageBackend
 from app.models.data_workspace import DataExport
 from app.models.identity import RoleName
 from app.modules.workspace.service import (
@@ -51,6 +51,7 @@ def get_workspace_records(
     _auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> TalentRecordPageOut:
     return list_workspace_records(
@@ -66,6 +67,7 @@ def get_workspace_records(
         max_years=max_years,
         sort_by=sort_by,
         sort_dir=sort_dir,
+        tenant_key=tenant_key,
     )
 
 
@@ -73,6 +75,7 @@ def get_workspace_records(
 def post_workspace_record(
     payload: TalentRecordCreateIn,
     auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> TalentRecordOut:
     return create_workspace_record(
@@ -80,6 +83,7 @@ def post_workspace_record(
         user_id=auth.user.id,
         actor_role=auth.primary_role,
         payload=payload,
+        tenant_key=tenant_key,
     )
 
 
@@ -88,6 +92,7 @@ def patch_workspace_record(
     record_id: UUID,
     payload: TalentRecordUpdateIn,
     auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> TalentRecordOut:
     return update_workspace_record(
@@ -96,6 +101,7 @@ def patch_workspace_record(
         user_id=auth.user.id,
         actor_role=auth.primary_role,
         payload=payload,
+        tenant_key=tenant_key,
     )
 
 
@@ -103,6 +109,7 @@ def patch_workspace_record(
 def bulk_update_records(
     payload: BulkUpdateIn,
     auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> dict:
     return bulk_update_workspace_records(
@@ -110,6 +117,7 @@ def bulk_update_records(
         user_id=auth.user.id,
         actor_role=auth.primary_role,
         payload=payload,
+        tenant_key=tenant_key,
     )
 
 
@@ -117,6 +125,7 @@ def bulk_update_records(
 def paste_records(
     payload: PasteRowsIn,
     auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> dict:
     return paste_workspace_rows(
@@ -124,6 +133,7 @@ def paste_records(
         user_id=auth.user.id,
         actor_role=auth.primary_role,
         payload=payload,
+        tenant_key=tenant_key,
     )
 
 
@@ -131,6 +141,7 @@ def paste_records(
 def bulk_delete_records(
     payload: BulkDeleteIn,
     auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> dict:
     return bulk_delete_workspace_records(
@@ -138,6 +149,7 @@ def bulk_delete_records(
         user_id=auth.user.id,
         actor_role=auth.primary_role,
         payload=payload,
+        tenant_key=tenant_key,
     )
 
 
@@ -147,8 +159,9 @@ def request_workspace_export(
     auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
-    storage: LocalPrivateStorage = Depends(get_export_storage),
+    storage: StorageBackend = Depends(get_export_storage),
 ) -> DataExportOut:
     return queue_export(
         db,
@@ -157,6 +170,7 @@ def request_workspace_export(
         roles=auth.roles,
         payload=payload,
         storage=storage,
+        tenant_key=tenant_key,
     )
 
 
@@ -165,9 +179,15 @@ def list_exports(
     auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
 ) -> list[DataExportOut]:
-    stmt = select(DataExport).order_by(DataExport.created_at.desc()).limit(25)
+    stmt = (
+        select(DataExport)
+        .where(DataExport.tenant_key == tenant_key)
+        .order_by(DataExport.created_at.desc())
+        .limit(25)
+    )
     if RoleName.ADMIN.value not in auth.roles:
         stmt = stmt.where(DataExport.requested_by == auth.user.id)
     rows = db.scalars(stmt).all()
@@ -194,8 +214,9 @@ def download_export(
     auth: AuthContext = Depends(
         require_roles(RoleName.RECRUITER, RoleName.REVIEWER, RoleName.ADMIN)
     ),
+    tenant_key: str = Depends(resolve_authorized_tenant),
     db: Session = Depends(get_db),
-    storage: LocalPrivateStorage = Depends(get_export_storage),
+    storage: StorageBackend = Depends(get_export_storage),
 ) -> Response:
     content, media, filename = download_export_bytes(
         db,
@@ -204,6 +225,7 @@ def download_export(
         actor_role=auth.primary_role,
         roles=auth.roles,
         storage=storage,
+        tenant_key=tenant_key,
     )
     return Response(
         content=content,

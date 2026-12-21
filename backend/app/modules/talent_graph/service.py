@@ -715,7 +715,9 @@ def remove_subject_from_graph(db: Session, *, node_type: str, entity_id: uuid.UU
         db.flush()
 
 
-def sync_full_talent_graph(db: Session, *, limit_records: int = 5000) -> GraphSyncResponse:
+def sync_full_talent_graph(
+    db: Session, *, limit_records: int = 5000, tenant_key: str = "default"
+) -> GraphSyncResponse:
     cache: dict[tuple[str, str], uuid.UUID] = {}
     edges_upserted = sync_taxonomy_graph(db, cache)
 
@@ -729,7 +731,11 @@ def sync_full_talent_graph(db: Session, *, limit_records: int = 5000) -> GraphSy
 
     recs = db.scalars(
         select(TalentRecord)
-        .where(TalentRecord.deleted_at.is_(None), TalentRecord.record_status != "ANONYMIZED")
+        .where(
+            TalentRecord.tenant_key == tenant_key,
+            TalentRecord.deleted_at.is_(None),
+            TalentRecord.record_status != "ANONYMIZED",
+        )
         .order_by(TalentRecord.updated_at.desc())
         .limit(limit_records)
     ).all()
@@ -752,6 +758,7 @@ def get_subject_graph_profile(
     subject_id: uuid.UUID,
     user_id: uuid.UUID,
     roles: set[str],
+    tenant_key: str = "default",
 ) -> SubjectGraphProfileOut:
     node = db.scalar(
         select(TalentGraphNode).where(
@@ -759,6 +766,10 @@ def get_subject_graph_profile(
             TalentGraphNode.node_type.in_(("candidate", "talent_record")),
         )
     )
+    if node is not None and node.node_type == "talent_record":
+        tr_check = db.get(TalentRecord, subject_id)
+        if tr_check is not None and tr_check.tenant_key != tenant_key:
+            node = None
     if node is None:
         cand = db.get(Candidate, subject_id)
         if cand is not None:
@@ -766,7 +777,7 @@ def get_subject_graph_profile(
             db.commit()
         else:
             rec = db.get(TalentRecord, subject_id)
-            if rec is not None and rec.deleted_at is None:
+            if rec is not None and rec.tenant_key == tenant_key and rec.deleted_at is None:
                 sync_talent_record_to_graph(db, record=rec)
                 db.commit()
         node = db.scalar(
@@ -775,6 +786,10 @@ def get_subject_graph_profile(
                 TalentGraphNode.node_type.in_(("candidate", "talent_record")),
             )
         )
+        if node is not None and node.node_type == "talent_record":
+            tr_check = db.get(TalentRecord, subject_id)
+            if tr_check is not None and tr_check.tenant_key != tenant_key:
+                node = None
     if node is None:
         raise AppError(
             status.HTTP_404_NOT_FOUND,

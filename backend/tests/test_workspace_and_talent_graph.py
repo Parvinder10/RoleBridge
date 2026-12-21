@@ -1,12 +1,19 @@
+import csv
+import io
 import uuid
 
+import httpx
+import openpyxl
 from sqlalchemy import select
 
+from app.core.config import get_settings
+from app.core.storage import SupabasePrivateStorage
 from app.models.audit import AuditEvent
-from app.models.data_workspace import TalentRecord
+from app.models.data_workspace import DataExport, TalentRecord
 from app.models.identity import Candidate, RoleName
 from app.models.jobs import Job, JobRequirement, JobVersion, SkillTaxonomy
 from app.models.talent_graph import TalentGraphEdge
+from app.modules.workspace.service import get_export_storage
 from tests.conftest import create_user_with_role
 
 
@@ -346,3 +353,191 @@ def test_talent_graph_matching_skill_gaps_related_discovery_and_anonymization(cl
         )
         is None
     )
+
+
+def test_workspace_exports_supabase_storage_formula_sanitization_and_failures(
+    client, db_session, monkeypatch
+) -> None:
+    admin = create_user_with_role(
+        db_session,
+        email="ws_export_sec@example.com",
+        password="StrongPass!123",
+        role_name=RoleName.ADMIN,
+    )
+    other_recruiter = create_user_with_role(
+        db_session,
+        email="ws_export_other@example.com",
+        password="StrongPass!123",
+        role_name=RoleName.RECRUITER,
+    )
+    assert other_recruiter is not None
+
+    csrf = _login(client, admin.email, "StrongPass!123")
+
+    # Seed records via API and DB (preserving raw tab/CR/LF/whitespace formula payloads)
+    res = client.post(
+        "/api/v1/workspace/records",
+        json={
+            "external_key": "WS-F1",
+            "full_name": "=CMD|' /C calc'!A0",
+            "email": "ok.user@example.com",
+            "current_title": "@SUM(1,1)",
+            "employer": "+Corp",
+            "location": "-Berlin",
+            "years_experience": 4.5,
+            "skills": ['=HYPERLINK("http://evil")'],
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert res.status_code == 201
+    db_session.add(
+        TalentRecord(
+            id=uuid.uuid4(),
+            tenant_key="default",
+            external_key="WS-F2",
+            full_name="  =1+1",
+            email="second@example.com",
+            current_title="\t=evil",
+            employer="\r+corp",
+            location="\n-loc",
+            years_experience=2.0,
+            skills_json=["Python"],
+            completeness_score=0.8,
+            extraction_confidence=0.9,
+            record_status="ACTIVE",
+            created_by=admin.id,
+            updated_by=admin.id,
+        )
+    )
+    db_session.commit()
+
+    stored_objects: dict[str, bytes] = {}
+    fail_uploads = {"enabled": False}
+
+    def _mock_handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "POST":
+            if fail_uploads["enabled"]:
+                return httpx.Response(500, json={"error": "upstream storage outage"})
+            stored_objects[path] = request.content
+            return httpx.Response(200, json={"Key": path})
+        if request.method == "GET":
+            key_path = path.replace("/storage/v1/object/", "/storage/v1/object/", 1)
+            for k, val in stored_objects.items():
+                if k.endswith(key_path.split("/rolebridge-private/")[-1]):
+                    return httpx.Response(200, content=val)
+            return httpx.Response(404)
+        return httpx.Response(405)
+
+    supa_storage = SupabasePrivateStorage(
+        supabase_url="https://proj.supabase.co",
+        bucket="rolebridge-private",
+        prefix="exports",
+        allowed_extensions=frozenset({"csv", "xlsx", "json", "jsonl"}),
+        transport=httpx.MockTransport(_mock_handler),
+    )
+
+    # Confirm get_export_storage() selects SupabasePrivateStorage in supabase mode
+    monkeypatch.setenv("STORAGE_BACKEND", "supabase")
+    monkeypatch.setenv("SUPABASE_URL", "https://proj.supabase.co")
+    monkeypatch.setenv("SUPABASE_STORAGE_BUCKET", "rolebridge-private")
+    get_settings.cache_clear()
+    try:
+        assert isinstance(get_export_storage(), SupabasePrivateStorage)
+    finally:
+        for k in ("STORAGE_BACKEND", "SUPABASE_URL", "SUPABASE_STORAGE_BUCKET"):
+            monkeypatch.delenv(k, raising=False)
+        get_settings.cache_clear()
+
+    client.app.dependency_overrides[get_export_storage] = lambda: supa_storage
+    try:
+        # CSV formula neutralization & Supabase object persistence
+        csv_exp = client.post(
+            "/api/v1/workspace/exports",
+            json={"export_format": "csv", "include_sensitive": True, "run_immediately": True},
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert csv_exp.status_code == 202
+        assert csv_exp.json()["status"] == "COMPLETED"
+        assert len(stored_objects) == 1
+
+        dl_csv = client.get(f"/api/v1/workspace/exports/{csv_exp.json()['id']}/download")
+        assert dl_csv.status_code == 200
+        rows = list(csv.DictReader(io.StringIO(dl_csv.content.decode("utf-8"))))
+        f1 = next(r for r in rows if r["external_key"] == "WS-F1")
+        f2 = next(r for r in rows if r["external_key"] == "WS-F2")
+        assert f1["full_name"].startswith("'=")
+        assert f1["current_title"].startswith("'@")
+        assert f1["employer"].startswith("'+")
+        assert f1["location"].startswith("'-")
+        assert f1["skills"].startswith("'=")
+        assert f1["email"] == "ok.user@example.com"
+        assert f1["years_experience"] == "4.5"
+        assert f2["full_name"] == "'  =1+1"
+        assert f2["current_title"] == "'\t=evil"
+        assert f2["employer"] == "'\r+corp"
+        assert f2["location"] == "'\n-loc"
+
+        # XLSX formula neutralization preserves numeric float cells
+        xlsx_exp = client.post(
+            "/api/v1/workspace/exports",
+            json={"export_format": "xlsx", "include_sensitive": True, "run_immediately": True},
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert xlsx_exp.status_code == 202
+        dl_xlsx = client.get(f"/api/v1/workspace/exports/{xlsx_exp.json()['id']}/download")
+        assert dl_xlsx.status_code == 200
+        wb = openpyxl.load_workbook(io.BytesIO(dl_xlsx.content))
+        ws = wb.active
+        headers_row = [cell.value for cell in next(ws.iter_rows(min_row=1, max_row=1))]
+        name_idx = headers_row.index("full_name")
+        yrs_idx = headers_row.index("years_experience")
+        ext_idx = headers_row.index("external_key")
+        xlsx_rows = list(ws.iter_rows(min_row=2, values_only=True))
+        x1 = next(r for r in xlsx_rows if r[ext_idx] == "WS-F1")
+        assert x1[name_idx] == "'=CMD|' /C calc'!A0"
+        assert isinstance(x1[yrs_idx], float) and x1[yrs_idx] == 4.5
+
+        # Non-owner cannot download export (403)
+        _login(client, other_recruiter.email, "StrongPass!123")
+        assert (
+            client.get(f"/api/v1/workspace/exports/{csv_exp.json()['id']}/download").status_code
+            == 403
+        )
+
+        # Failed storage upload marks export FAILED with storage_key=None (never COMPLETED)
+        admin_csrf2 = _login(client, admin.email, "StrongPass!123")
+        fail_uploads["enabled"] = True
+        failed = client.post(
+            "/api/v1/workspace/exports",
+            json={"export_format": "csv", "include_sensitive": False, "run_immediately": True},
+            headers={"X-CSRF-Token": admin_csrf2},
+        )
+        assert failed.status_code == 500
+        latest_failed = db_session.scalar(
+            select(DataExport).order_by(DataExport.created_at.desc()).limit(1)
+        )
+        assert latest_failed is not None
+        assert latest_failed.status == "FAILED"
+        assert latest_failed.storage_key is None
+
+        # Foreign-tenant TalentRecord rows are excluded from Talent Graph sync & profile reads
+        foreign_tr = TalentRecord(
+            id=uuid.uuid4(),
+            tenant_key="other_org",
+            external_key="WS-FOREIGN",
+            full_name="Foreign Record",
+            email="foreign@example.com",
+            skills_json=["Python"],
+        )
+        db_session.add(foreign_tr)
+        db_session.commit()
+        admin_csrf3 = _login(client, admin.email, "StrongPass!123")
+        sync_res = client.post("/api/v1/talent-graph/sync", headers={"X-CSRF-Token": admin_csrf3})
+        assert sync_res.status_code == 200
+        assert (
+            client.get(f"/api/v1/talent-graph/candidates/{foreign_tr.id}/profile").status_code
+            == 404
+        )
+    finally:
+        client.app.dependency_overrides.pop(get_export_storage, None)

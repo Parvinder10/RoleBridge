@@ -1,8 +1,12 @@
+import ipaddress
+import re
 from functools import lru_cache
 from typing import Literal
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_TENANT_KEY_RE = re.compile(r"^[a-z0-9_-]{1,64}$")
 
 
 class Settings(BaseSettings):
@@ -87,10 +91,15 @@ class Settings(BaseSettings):
     supabase_storage_bucket: str = "rolebridge-private"
     supabase_service_role_key_env: str = "SUPABASE_SERVICE_ROLE_KEY"
 
-    # Demo login (explicitly opt-in for live demos; never grants ADMIN)
+    # Demo login (explicitly opt-in; never grants ADMIN; guarded against real PII in prod)
     demo_login_enabled: bool = False
+    allow_demo_login_in_production: bool = False
     demo_recruiter_email: str = "demo.recruiter@rolebridge.demo"
     demo_candidate_email: str = "demo.candidate@rolebridge.demo"
+
+    # Server-authoritative single-organization scope and API docs visibility
+    organization_tenant_key: str = "default"
+    expose_api_docs_in_production: bool = False
 
     # Reverse proxy, trusted hosts & rate limiting (single-process in-memory limiter)
     trusted_proxy_ips: str = ""
@@ -119,6 +128,16 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_safety(self) -> "Settings":
+        for raw_entry in self.trusted_proxy_ip_set:
+            try:
+                net = ipaddress.ip_network(raw_entry, strict=False)
+            except ValueError as exc:
+                raise ValueError(f"Invalid TRUSTED_PROXY_IPS entry '{raw_entry}'.") from exc
+            min_prefix = 8 if net.version == 4 else 32
+            if net.prefixlen < min_prefix:
+                raise ValueError(f"Overly broad TRUSTED_PROXY_IPS CIDR '{raw_entry}' is forbidden.")
+        if not _TENANT_KEY_RE.match(self.organization_tenant_key.strip()):
+            raise ValueError("ORGANIZATION_TENANT_KEY must match ^[a-z0-9_-]{1,64}$.")
         if self.app_env == "production":
             if self.app_secret_key.startswith(("dev-only-", "change_me")):
                 raise ValueError("APP_SECRET_KEY must be overridden in production.")
@@ -152,6 +171,11 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "STORAGE_BACKEND=supabase requires https:// SUPABASE_URL and "
                     "SUPABASE_STORAGE_BUCKET."
+                )
+            if self.demo_login_enabled and not self.allow_demo_login_in_production:
+                raise ValueError(
+                    "DEMO_LOGIN_ENABLED in production requires explicit "
+                    "ALLOW_DEMO_LOGIN_IN_PRODUCTION=true on an isolated synthetic database."
                 )
         return self
 

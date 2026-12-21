@@ -32,6 +32,15 @@ def get_current_auth(
     db: Session = Depends(get_db),
 ) -> AuthContext:
     settings = get_settings()
+    req_tenant = (request.headers.get("X-Tenant-Key") or "").strip()
+    server_tenant = settings.organization_tenant_key.strip() or "default"
+    if req_tenant and req_tenant != server_tenant:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "CROSS_TENANT_ACCESS_DENIED",
+            "Cross-organization tenant switching is not authorized.",
+        )
+
     raw_token = request.cookies.get(settings.session_cookie_name)
     if not raw_token:
         raise AppError(status.HTTP_401_UNAUTHORIZED, "UNAUTHORIZED", "Authentication required.")
@@ -68,6 +77,23 @@ def get_current_auth(
         ).all()
     )
     return AuthContext(user=user, session=session, roles=role_names)
+
+
+def resolve_authorized_tenant(
+    request: Request,
+    _auth: AuthContext = Depends(get_current_auth),
+) -> str:
+    """Resolve organization scope strictly from server configuration, never from client headers."""
+    settings = get_settings()
+    server_tenant = settings.organization_tenant_key.strip() or "default"
+    req_tenant = (request.headers.get("X-Tenant-Key") or "").strip()
+    if req_tenant and req_tenant != server_tenant:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "CROSS_TENANT_ACCESS_DENIED",
+            "Cross-organization tenant switching is not authorized.",
+        )
+    return server_tenant
 
 
 def require_roles(*allowed_roles: RoleName):

@@ -1,8 +1,8 @@
 # RoleBridge — Product Requirements Document (PRD)
 
-**Document Scope:** Product Requirements Specification  
-**Target Team:** Small student engineering team (3–5 engineers)  
-**Product Stance:** Decision-support & evidence-linking platform. **Not** an autonomous hiring, auto-rejection, or black-box scoring system.
+- **Document Scope:** Product Requirements Specification
+- **Target Team:** Compact full-stack engineering team (3–5 engineers)
+- **Product Stance:** Decision-support & evidence-linking platform. **Not** an autonomous hiring, auto-rejection, or black-box scoring system.
 
 ---
 

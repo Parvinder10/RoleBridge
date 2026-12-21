@@ -22,13 +22,15 @@ flowchart LR
 
 | Layer | Target Service | Responsibility |
 |---|---|---|
-| Frontend Web | Vercel (`frontend/`) | Server/static UI delivery, CSP/security headers (`frontend/next.config.ts`, `frontend/vercel.json`) |
+| Frontend Web | Vercel (`frontend/` Root Directory) | Server/static UI delivery, strict `Content-Security-Policy` and security headers (`frontend/next.config.ts`, `frontend/vercel.json`) |
 | Backend API | Render Web (`render.yaml`) | Auth, RBAC, REST API, deterministic assessment, search, workflows, MCP tools, MLOps routes |
 | Background Worker | Render Worker (`render.yaml`) | Leases and executes `background_jobs` (async extraction, 100k ingestion/exports, deletions, session pruning) |
 | Database & Vector Index | Supabase PostgreSQL 16 + `pgvector` | System-of-record relational tables, immutability triggers, FTS GIN index, HNSW `VECTOR(384)` index |
 | Private Binary Storage | Supabase Storage (`STORAGE_BACKEND=supabase`) | Private bucket storage for PDF/DOCX resumes and voice recordings; never exposes public URLs |
 
-> **Important:** Container filesystems on Render are ephemeral unless a persistent disk is explicitly mounted. Always set `STORAGE_BACKEND=supabase` (with a private bucket) or mount a persistent volume with `ALLOW_LOCAL_EPHEMERAL_STORAGE=true`.
+> **Vercel Deployment Note:** Set Vercel Project **Root Directory** to `frontend` so Vercel builds the Next.js workspace and applies `frontend/vercel.json` headers (`Content-Security-Policy`, `X-Frame-Options`, `Referrer-Policy`) together with `frontend/next.config.ts`.
+
+> **Important:** Container filesystems on Render are ephemeral unless a persistent disk is explicitly mounted. Always set `STORAGE_BACKEND=supabase` (with a private bucket) or mount a persistent volume with `ALLOW_LOCAL_EPHEMERAL_STORAGE=true`. All private artifact domains (`resumes`, `voice`, `imports`, and `exports`) route through the configured `StorageBackend`.
 
 ---
 
@@ -54,8 +56,11 @@ flowchart LR
 | Variable | Default | Purpose |
 |---|---|---|
 | `RATE_LIMIT_ENABLED` | `true` | Enables per-IP sliding-window limits (`auth`, `upload`, `search`, `webhook`, `ai_ops`) |
-| `TRUSTED_PROXY_IPS` | empty | Trusted reverse proxy IPs or CIDRs allowed to forward `X-Forwarded-For` (e.g., `10.0.0.0/8,172.16.0.0/12,127.0.0.1/32` on Render) |
-| `DEMO_LOGIN_ENABLED` | `false` | Enables `/api/v1/auth/demo-login` for non-admin `recruiter` (`RECRUITER`, `REVIEWER`) and `candidate` (`CANDIDATE`) evaluation sessions; refuses `ADMIN` |
+| `TRUSTED_PROXY_IPS` | empty | Trusted reverse proxy IPs or CIDRs allowed to forward `X-Forwarded-For` (e.g., `10.0.0.0/8,172.16.0.0/12,127.0.0.1/32` on Render); overly broad CIDRs (`< /8` IPv4, `< /32` IPv6, `0.0.0.0/0`) are rejected at startup |
+| `ORGANIZATION_TENANT_KEY` | `default` | Server-authoritative single-organization scope enforced on authenticated endpoints; mismatched client `X-Tenant-Key` headers return `403 CROSS_TENANT_ACCESS_DENIED` |
+| `DEMO_LOGIN_ENABLED` | `false` | Enables `/api/v1/auth/demo-login` in development for non-admin evaluation (`RECRUITER`/`REVIEWER` or `CANDIDATE`); refuses `ADMIN` |
+| `ALLOW_DEMO_LOGIN_IN_PRODUCTION` | `false` | Explicit guard required in `APP_ENV=production` before `DEMO_LOGIN_ENABLED=true` is permitted; only enable against isolated synthetic-only databases |
+| `EXPOSE_API_DOCS_IN_PRODUCTION` | `false` | Keeps `/docs`, `/redoc`, and `/openapi.json` disabled (`404`) when `APP_ENV=production` unless explicitly enabled |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `5` / `10` | SQLAlchemy connection pool sizing (use session/transaction compatible pooler URL if needed; `alembic` requires direct session/port 5432 DDL connection) |
 | `LLM_PROVIDER` | `deterministic_local` | Set `http_json_compat` alongside `LLM_ENDPOINT_URL` and `LLM_API_KEY_ENV` for external JSON model routing |
 | `LLM_INPUT_COST_PER_1K_USD` / `LLM_OUTPUT_COST_PER_1K_USD` | unset | Enables cost estimation in `model_invocation_logs` |
@@ -121,7 +126,8 @@ The following paths enqueue records into PostgreSQL `background_jobs` (`FOR UPDA
 | `GET /api/v1/health/metrics` | `ADMIN` or `RECRUITER` | Returns aggregated API request counts, 4xx/5xx/429 counts, avg/p95 latency, database health, and `background_jobs` counts (`PENDING`, `RUNNING`, `FAILED`, `DEAD_LETTER`) |
 
 - **Unified Access Logging & PII Redaction:** `uvicorn.access` is disabled (`--no-access-log` and logger suppression in `core/logging.py`) so every request emits a single structured JSON `rolebridge.access` record with `request_id`, `method`, `path`, sanitized `query` (redacting `token`, `secret`, `password`, `email`, `search`, `q`, `code`, `cookie`, and `signature` values to `[REDACTED]`), `status_code`, `latency_ms`, and `client_ip`.
-- **Trusted Proxy IP Resolution:** `TRUSTED_PROXY_IPS` supports exact IPs and CIDRs (set to `10.0.0.0/8,172.16.0.0/12,127.0.0.1/32` for Render ingress in `render.yaml`). `X-Forwarded-For` from untrusted peers is ignored.
+- **Trusted Proxy IP Resolution:** `TRUSTED_PROXY_IPS` supports exact IPs and CIDRs (set to `10.0.0.0/8,172.16.0.0/12,127.0.0.1/32` for Render ingress in `render.yaml`), validates bounded prefixes at startup (`>= /8` IPv4, `>= /32` IPv6; rejects `0.0.0.0/0`), unwraps IPv4-mapped IPv6 addresses, and ignores `X-Forwarded-For` from untrusted peers.
+- **Browser & OpenAPI Exposure Controls:** `frontend/next.config.ts` and `frontend/vercel.json` emit strict `Content-Security-Policy` headers (`frame-ancestors 'none'`, `object-src 'none'`, `connect-src 'self' <API_ORIGIN>`). In `APP_ENV=production`, `/docs`, `/redoc`, and `/openapi.json` remain disabled (`404`) unless `EXPOSE_API_DOCS_IN_PRODUCTION=true`, and workspace/ingestion CSV/XLSX exports neutralize spreadsheet formula prefixes (`=`, `+`, `-`, `@`, `\t`, `\r`, `\n`).
 
 ---
 

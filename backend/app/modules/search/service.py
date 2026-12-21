@@ -142,7 +142,7 @@ def _semantic_candidates(
     if is_pg:
         vec_literal = "[" + ",".join(str(float(x)) for x in qvec) + "]"
         dist_expr = CandidateSearchDocument.embedding.op("<=>", return_type=Float)(
-            text(f"CAST('{vec_literal}' AS vector)")
+            text("CAST(:qvec AS vector)").bindparams(qvec=vec_literal)
         )
         stmt = (
             select(

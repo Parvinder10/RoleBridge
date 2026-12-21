@@ -12,6 +12,14 @@ services:
         value: production
       - key: API_PREFIX
         value: /api/v1
+      - key: ORGANIZATION_TENANT_KEY
+        value: default
+      - key: DEMO_LOGIN_ENABLED
+        value: "false"
+      - key: ALLOW_DEMO_LOGIN_IN_PRODUCTION
+        value: "false"
+      - key: EXPOSE_API_DOCS_IN_PRODUCTION
+        value: "false"
       - key: COOKIE_SECURE
         value: "true"
       - key: COOKIE_SAMESITE
@@ -47,6 +55,12 @@ services:
     envVars:
       - key: APP_ENV
         value: production
+      - key: ORGANIZATION_TENANT_KEY
+        value: default
+      - key: DEMO_LOGIN_ENABLED
+        value: "false"
+      - key: ALLOW_DEMO_LOGIN_IN_PRODUCTION
+        value: "false"
       - key: COOKIE_SECURE
         value: "true"
       - key: STORAGE_BACKEND

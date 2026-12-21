@@ -1,3 +1,4 @@
+import ipaddress
 import math
 import threading
 import time
@@ -8,21 +9,50 @@ from fastapi import Request, status
 from app.core.config import get_settings
 from app.core.errors import AppError
 
+_ProxyNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+
+def _parse_trusted_networks(entries: set[str]) -> tuple[_ProxyNetwork, ...]:
+    networks: list[_ProxyNetwork] = []
+    for entry in entries:
+        try:
+            networks.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError:
+            continue
+    return tuple(networks)
+
+
+def _is_trusted_ip(ip_str: str, networks: tuple[_ProxyNetwork, ...]) -> bool:
+    if not networks:
+        return False
+    try:
+        addr = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    return any(addr in net for net in networks)
+
+
+def _normalize_valid_ip(candidate: str) -> str | None:
+    try:
+        return str(ipaddress.ip_address(candidate.strip()))
+    except ValueError:
+        return None
+
 
 def get_client_ip(request: Request) -> str:
     """Resolve client IP without trusting X-Forwarded-For unless direct peer is trusted."""
     direct_ip = request.client.host if request.client else "unknown"
-    trusted = get_settings().trusted_proxy_ip_set
-    if not trusted or direct_ip not in trusted:
+    trusted_networks = _parse_trusted_networks(get_settings().trusted_proxy_ip_set)
+    if not trusted_networks or not _is_trusted_ip(direct_ip, trusted_networks):
         return direct_ip
 
     xff = request.headers.get("X-Forwarded-For", "")
     if not xff:
         return direct_ip
 
-    hops = [part.strip() for part in xff.split(",") if part.strip()]
+    hops = [ip for part in xff.split(",") if (ip := _normalize_valid_ip(part)) is not None]
     for hop in reversed(hops):
-        if hop not in trusted:
+        if not _is_trusted_ip(hop, trusted_networks):
             return hop
     return hops[0] if hops else direct_ip
 

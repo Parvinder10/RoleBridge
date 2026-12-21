@@ -1,3 +1,4 @@
+import argparse
 import logging
 import signal
 import socket
@@ -202,7 +203,7 @@ def wait_for_database(*, max_attempts: int = 5, retry_delay: float = 1.0) -> boo
     return False
 
 
-def run_worker_loop() -> None:
+def run_worker_loop(*, once: bool = False) -> None:
     configure_logging()
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
@@ -212,7 +213,7 @@ def run_worker_loop() -> None:
     if not wait_for_database():
         logger.error("worker_startup_db_unavailable", extra={"worker_id": worker_id})
         return
-    logger.info("background_worker_started", extra={"worker_id": worker_id})
+    logger.info("background_worker_started", extra={"worker_id": worker_id, "once": once})
 
     while not _STOP_REQUESTED:
         processed = False
@@ -221,11 +222,24 @@ def run_worker_loop() -> None:
                 processed = process_one_job(db, worker_id=worker_id)
         except SQLAlchemyError:
             logger.exception("worker_poll_db_error", extra={"worker_id": worker_id})
+        if once and not processed:
+            break
         if not processed and not _STOP_REQUESTED:
             time.sleep(settings.worker_poll_interval_seconds)
 
     logger.info("background_worker_stopped", extra={"worker_id": worker_id})
 
 
+def main() -> None:
+    parser = argparse.ArgumentParser(description="RoleBridge PostgreSQL background job worker.")
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Drain currently runnable jobs and exit instead of polling continuously.",
+    )
+    args = parser.parse_args()
+    run_worker_loop(once=args.once)
+
+
 if __name__ == "__main__":
-    run_worker_loop()
+    main()

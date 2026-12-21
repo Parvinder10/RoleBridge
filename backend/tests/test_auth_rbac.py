@@ -311,3 +311,60 @@ def test_logout_deletes_cookies_with_matching_attributes(
     finally:
         monkeypatch.undo()
         get_settings.cache_clear()
+
+
+def test_demo_login_respects_config_and_forbids_admin(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.config import get_settings
+
+    # Disabled by default
+    cfg_off = client.get("/api/v1/auth/demo-config")
+    assert cfg_off.status_code == 200
+    assert cfg_off.json()["demo_login_enabled"] is False
+    denied = client.post("/api/v1/auth/demo-login", json={"role": "recruiter"})
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "DEMO_LOGIN_DISABLED"
+
+    # Enable demo login for non-admin demo roles only
+    monkeypatch.setenv("DEMO_LOGIN_ENABLED", "true")
+    monkeypatch.setenv("DEMO_RECRUITER_EMAIL", "demo.rec@example.com")
+    monkeypatch.setenv("DEMO_CANDIDATE_EMAIL", "demo.cand@example.com")
+    get_settings.cache_clear()
+    try:
+        cfg_on = client.get("/api/v1/auth/demo-config")
+        assert cfg_on.status_code == 200
+        assert cfg_on.json()["demo_login_enabled"] is True
+
+        rec = client.post("/api/v1/auth/demo-login", json={"role": "recruiter"})
+        assert rec.status_code == 200
+        rec_data = rec.json()
+        assert set(rec_data["user"]["roles"]) == {"RECRUITER", "REVIEWER"}
+        assert "ADMIN" not in rec_data["user"]["roles"]
+
+        cand = client.post("/api/v1/auth/demo-login", json={"role": "candidate"})
+        assert cand.status_code == 200
+        cand_data = cand.json()
+        assert cand_data["user"]["roles"] == ["CANDIDATE"]
+        assert cand_data["user"]["candidate_id"] is not None
+
+        # Reject invalid admin role input
+        bad_role = client.post("/api/v1/auth/demo-login", json={"role": "admin"})
+        assert bad_role.status_code == 400
+
+        # Defense-in-depth: refuse if configured demo account ever holds ADMIN
+        admin_demo = create_user_with_role(
+            db_session,
+            email="admin.demo@example.com",
+            password="StrongPassword123!",
+            role_name=RoleName.ADMIN,
+        )
+        monkeypatch.setenv("DEMO_RECRUITER_EMAIL", admin_demo.email)
+        get_settings.cache_clear()
+        blocked = client.post("/api/v1/auth/demo-login", json={"role": "recruiter"})
+        assert blocked.status_code == 403
+        assert blocked.json()["error"]["code"] == "DEMO_ADMIN_FORBIDDEN"
+    finally:
+        for key in ("DEMO_LOGIN_ENABLED", "DEMO_RECRUITER_EMAIL", "DEMO_CANDIDATE_EMAIL"):
+            monkeypatch.delenv(key, raising=False)
+        get_settings.cache_clear()

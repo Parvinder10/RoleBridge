@@ -124,6 +124,55 @@ def test_trusted_proxy_ip_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
         get_settings.cache_clear()
 
 
+    # Trusted proxy CIDR resolves right-most untrusted valid hop and rejects malformed values
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "10.0.0.0/8, 172.16.0.0/12")
+    get_settings.cache_clear()
+    try:
+        req_cidr = SimpleNamespace(
+            client=SimpleNamespace(host="10.31.95.117"),
+            headers={"X-Forwarded-For": "not-an-ip, 198.51.100.42, 172.16.0.10"},
+        )
+        assert get_client_ip(req_cidr) == "198.51.100.42"
+    finally:
+        monkeypatch.delenv("TRUSTED_PROXY_IPS", raising=False)
+        get_settings.cache_clear()
+
+
+def test_access_log_redacts_sensitive_query_params_and_silences_uvicorn_access(
+    client: TestClient,
+) -> None:
+    from app.core.logging import JsonFormatter
+
+    captured: list[logging.LogRecord] = []
+
+    class _ListHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            captured.append(record)
+
+    access_logger = logging.getLogger("rolebridge.access")
+    handler = _ListHandler()
+    access_logger.addHandler(handler)
+    try:
+        res = client.get(
+            "/api/v1/health/live?limit=25&token=secret999&email=alice@example.com&search=Alice"
+        )
+        assert res.status_code == 200
+    finally:
+        access_logger.removeHandler(handler)
+
+    formatted = JsonFormatter().format(captured[-1])
+    parsed = json.loads(formatted)
+    assert parsed["path"] == "/api/v1/health/live"
+    assert "limit=25" in parsed["query"]
+    assert "token=[REDACTED]" in parsed["query"]
+    assert "email=[REDACTED]" in parsed["query"]
+    assert "search=[REDACTED]" in parsed["query"]
+    assert "secret999" not in formatted
+    assert "alice@example.com" not in formatted
+    assert "Alice" not in formatted
+    assert logging.getLogger("uvicorn.access").disabled is True
+
+
 def test_rate_limiting_with_retry_after_on_auth_upload_and_search(
     client: TestClient,
     db_session: Session,
@@ -295,6 +344,7 @@ def test_db_pool_timeout_config_and_container_hardening(
 
     assert "USER appuser" in backend_df
     assert "--timeout-graceful-shutdown" in backend_df
+    assert "--no-access-log" in backend_df
     assert "alembic upgrade head" not in backend_df
     assert "USER nextjs" in frontend_df
     assert "migrate:" in compose_yml

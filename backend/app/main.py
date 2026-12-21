@@ -8,7 +8,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
-from app.core.logging import configure_logging
+from app.core.logging import configure_logging, sanitize_query_string
 from app.core.metrics import ops_metrics
 from app.core.rate_limit import get_client_ip
 from app.modules.assessments.router import router as assessments_router
@@ -75,17 +75,18 @@ def create_app() -> FastAPI:
         if get_settings().cookie_secure:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
-        _access_logger.info(
-            "http_request",
-            extra={
-                "request_id": request.state.request_id,
-                "method": request.method,
-                "path": request.url.path,
-                "status_code": response.status_code,
-                "latency_ms": latency_ms,
-                "client_ip": get_client_ip(request),
-            },
-        )
+        access_extra = {
+            "request_id": request.state.request_id,
+            "method": request.method,
+            "path": request.url.path,
+            "status_code": response.status_code,
+            "latency_ms": latency_ms,
+            "client_ip": get_client_ip(request),
+        }
+        sanitized_query = sanitize_query_string(request.url.query)
+        if sanitized_query:
+            access_extra["query"] = sanitized_query
+        _access_logger.info("http_request", extra=access_extra)
         return response
 
     register_exception_handlers(app)

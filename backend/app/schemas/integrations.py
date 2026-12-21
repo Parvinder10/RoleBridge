@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 ContractEntityType = Literal["candidate", "job", "application", "skill", "credential", "evidence"]
 CompatibilityMode = Literal["BACKWARD", "STRICT"]
@@ -26,7 +26,7 @@ class DataContractCreateIn(BaseModel):
 
 
 class DataContractOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
     id: UUID
     tenant_key: str
@@ -34,7 +34,11 @@ class DataContractOut(BaseModel):
     version: int
     compatibility_mode: str
     status: str
-    schema_json: dict[str, Any] = Field(default_factory=dict)
+    contract_schema: dict[str, Any] = Field(
+        default_factory=dict,
+        validation_alias=AliasChoices("schema_json", "contract_schema"),
+        serialization_alias="schema_json",
+    )
     description: str | None
     created_at: datetime
 

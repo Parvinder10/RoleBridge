@@ -3,6 +3,14 @@
 
 RoleBridge is a recruitment platform designed to make candidate evaluation structured, evidence-based, traceable, and accountable. It combines recruitment workflow governance, validated candidate document ingestion, occupational skill taxonomy, hybrid candidate retrieval, explainable eligibility evaluation, human-in-the-loop review, and operational MLOps telemetry without allowing opaque AI scores to make autonomous hiring decisions.
 
+## Live Deployment
+
+- **Web Application (Vercel):** [https://rolebridge-orcin.vercel.app](https://rolebridge-orcin.vercel.app)
+- **Backend API Readiness (Render):** [https://rolebridge-api.onrender.com/api/v1/health/ready](https://rolebridge-api.onrender.com/api/v1/health/ready)
+- **Interactive API Docs (Swagger/OpenAPI):** [https://rolebridge-api.onrender.com/api/v1/docs](https://rolebridge-api.onrender.com/api/v1/docs)
+
+> **Live Environment Topology:** The live deployment runs the Next.js frontend on **Vercel**, the FastAPI service (`rolebridge-api`) as a single-instance **Render Free Docker Web Service**, and **Supabase Free Plan** for PostgreSQL 16 + `pgvector` and private object storage (`rolebridge-private`). Non-admin **Demo Login** (`Recruiter & Reviewer` or `Candidate`) is available on `/login` (`DEMO_LOGIN_ENABLED=true`, never granting `ADMIN`). No dedicated Render background worker service is running on the free tier; synchronous API fallbacks handle interactive workflows while async queue jobs require a separate worker process (see [Current Limitations & Constraints](#8-data-sources-operational-constraints--known-limitations)).
+
 ---
 
 ## 1. Product Overview
@@ -126,12 +134,15 @@ npm run test:e2e
 
 ---
 
-## 8. Data Sources & Current Limitations
+## 8. Data Sources, Operational Constraints & Known Limitations
 
+- **Background Processing & Worker Requirement:** `background_jobs` provides PostgreSQL `FOR UPDATE SKIP LOCKED` leasing, crash recovery, retries, and dead-letter handling when a worker runs (`python -m app.modules.background_jobs.worker`, or `--once` for scheduled batch drains). Because the current Render Free deployment runs only `rolebridge-api` without a paid worker service, async operations (`POST /api/v1/resumes/{id}/extract-async`, `POST /api/v1/imports/{id}/execute` with `run_immediately=false`, `POST /api/v1/workspace/exports` with `run_immediately=false`, `POST /api/v1/workflows/{id}/run?async_mode=true`, `talent_graph.sync_full`, `search.reindex_candidate`, `lifecycle.cleanup_expired_sessions`, and failed `storage.delete_blob` retries) stay `PENDING` until a worker runs. Interactive workflows use safe synchronous execution paths (`POST /api/v1/resumes/{id}/extract` + `/profile/extract`, `run_immediately=true`, `async_mode=false`, and `POST /api/v1/talent-graph/sync`). See [Deployment & Operations Runbook](docs/DEPLOYMENT_RUNBOOK.md) for Render Starter and external container worker options.
+- **Rate Limiting & Single-Instance Deployment:** `SlidingWindowRateLimiter` and `LoginBackoffTracker` use thread-safe in-memory sliding windows bounded to 10,000 keys rather than an external Redis cluster (keeping zero Redis dependencies across local and free-tier cloud environments). On single-instance hosts (`WEB_CONCURRENCY=1`), client IPs resolve through `TRUSTED_PROXY_IPS` CIDRs; horizontal multi-replica scaling requires enforcing rate limits at the reverse proxy/WAF layer.
+- **Render Free-Tier Cold Starts & Manual Migrations:** Inactive Render Free instances spin down after ~15 minutes of inactivity and take ~50 seconds to wake on the next request. Render `Pre-Deploy Command` is also unavailable on the Free plan, so Alembic migrations must run manually against PostgreSQL before releasing schema-dependent API changes.
+- **Supabase Free-Plan Backup Coverage:** Live verification confirmed that `rolebridge-prod` runs on Supabase Free Plan, which does **not** include daily automated backups or Point-in-Time Recovery (PITR). Pre-release `pg_dump` snapshots and staging `pg_restore` verification procedures are documented in [Deployment & Operations Runbook](docs/DEPLOYMENT_RUNBOOK.md); Pro Plan is required for automated managed backups.
 - **O\*NET Database v29.0:** Sample taxonomy records (`backend/data/onet_v29_sample.tsv`) are distributed under CC BY 4.0 ([NOTICE.md](NOTICE.md)). Automated benchmarks use synthetic fixtures rather than production hiring outcomes.
 - **Document & Voice Processing:** OCR for image-only PDFs, GPU `faster-whisper` STT inference, and production ClamAV malware scanning are not bundled in the base runtime; structural validation and deterministic local baselines operate safely out of the box.
-- **External AI, Embeddings & Connectors:** Semantic retrieval defaults to the 384-dimensional `HashingEmbeddingProvider` baseline (`evals/run_search_eval.py` shows lexical currently outperforms hybrid on `nDCG@10`), external `http_json_compat` LLM endpoints and pricing remain unconfigured until supplied at runtime, and external ATS connectors require customer-provided runtime secrets.
-- **Rate Limiting:** `SlidingWindowRateLimiter` uses single-process memory; multi-replica production deployments should enforce edge rate limiting alongside application controls.
-- **Engineering Verification:** Verified in GitHub Actions CI prior to final platform hardening commits ([Run 50686642119](https://github.com/Parvinder10/RoleBridge/actions/runs/50686642119): `backend` PG16, `frontend`, `e2e`). Not yet deployed to live production environments.
+- **External AI, Embeddings & Connectors:** Semantic retrieval defaults to the 384-dimensional `HashingEmbeddingProvider` baseline (`evals/run_search_eval.py` shows lexical currently outperforms hybrid on `nDCG@10`). External `http_json_compat` LLM endpoints, external issuer verification registries, and ATS connector secrets remain unconfigured and explicitly report unavailable status until supplied at runtime.
+- **Verification Status:** Automated CI ([GitHub Actions Workflow](.github/workflows/ci.yml)) covers Ruff, PostgreSQL 16 migrations + triggers + `pgvector` tests, frontend lint/typecheck/build, Docker Compose startup, and Playwright E2E; live Free-tier deployment is running on [Vercel](https://rolebridge-orcin.vercel.app), [Render](https://rolebridge-api.onrender.com/api/v1/health/ready), and Supabase (`rolebridge-prod`).
 
 Engineering matrices: [Feature Truth Ledger](FEATURE_TRUTH_LEDGER.md) · [Claim Verification Ledger](CLAIM_VERIFICATION.md) · [Architecture Roadmap](docs/IMPLEMENTATION_ROADMAP.md) · [Security & Responsible AI](docs/SECURITY_AND_RESPONSIBLE_AI.md)

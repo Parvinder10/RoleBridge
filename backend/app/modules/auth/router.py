@@ -11,12 +11,16 @@ from app.models.identity import RoleName
 from app.modules.auth.service import (
     _build_user_out,
     assign_role_to_user,
+    demo_login,
+    get_demo_config,
     login_user,
     logout_session,
     register_candidate,
 )
 from app.schemas.auth import (
     AuthResponse,
+    DemoConfigOut,
+    DemoLoginRequest,
     LoginRequest,
     RegisterRequest,
     RoleAssignmentRequest,
@@ -86,6 +90,28 @@ def login(
     db: Session = Depends(get_db),
 ) -> AuthResponse:
     auth_resp, raw_token = login_user(db, payload, client_ip=get_client_ip(request))
+    _set_auth_cookies(response, raw_token, auth_resp.csrf_token)
+    return auth_resp
+
+
+@router.get("/demo-config", response_model=DemoConfigOut)
+def demo_config() -> DemoConfigOut:
+    return get_demo_config()
+
+
+@router.post("/demo-login", response_model=AuthResponse)
+def login_demo(
+    payload: DemoLoginRequest,
+    request: Request,
+    response: Response,
+    _rl: None = Depends(enforce_rate_limit("auth")),
+    db: Session = Depends(get_db),
+) -> AuthResponse:
+    auth_resp, raw_token = demo_login(
+        db,
+        role=payload.role,
+        client_ip=get_client_ip(request),
+    )
     _set_auth_cookies(response, raw_token, auth_resp.csrf_token)
     return auth_resp
 

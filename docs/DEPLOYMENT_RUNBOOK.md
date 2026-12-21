@@ -2,7 +2,13 @@
 
 ## 1. Production Architecture
 
-RoleBridge separates public edge traffic, stateless application services, asynchronous background jobs, relational/vector persistence, and private document storage:
+RoleBridge separates public edge traffic, stateless application services, asynchronous background jobs, relational/vector persistence, and private document storage.
+
+**Current Live Free-Tier Production Topology:**
+- **Frontend Web:** [https://rolebridge-orcin.vercel.app](https://rolebridge-orcin.vercel.app) (Vercel)
+- **Backend API:** [https://rolebridge-api.onrender.com/api/v1](https://rolebridge-api.onrender.com/api/v1) (`rolebridge-api`, Render Free Docker Web Service)
+- **Database & Private Storage:** Supabase Free Plan (`rolebridge-prod`, PostgreSQL 16 + `pgvector` and private bucket `rolebridge-private`)
+- **Background Worker:** Not provisioned on the current Render Free workspace (paid Starter tier required for Render `worker` services); interactive endpoints run safely through synchronous fallbacks (`run_immediately=true`, `async_mode=false`, `/resumes/{id}/extract`).
 
 ```mermaid
 flowchart LR
@@ -48,21 +54,45 @@ flowchart LR
 | Variable | Default | Purpose |
 |---|---|---|
 | `RATE_LIMIT_ENABLED` | `true` | Enables per-IP sliding-window limits (`auth`, `upload`, `search`, `webhook`, `ai_ops`) |
-| `TRUSTED_PROXY_IPS` | empty | Trusted reverse proxy peer IPs allowed to forward `X-Forwarded-For` |
+| `TRUSTED_PROXY_IPS` | empty | Trusted reverse proxy IPs or CIDRs allowed to forward `X-Forwarded-For` (e.g., `10.0.0.0/8,172.16.0.0/12,127.0.0.1/32` on Render) |
+| `DEMO_LOGIN_ENABLED` | `false` | Enables `/api/v1/auth/demo-login` for non-admin `recruiter` (`RECRUITER`, `REVIEWER`) and `candidate` (`CANDIDATE`) evaluation sessions; refuses `ADMIN` |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `5` / `10` | SQLAlchemy connection pool sizing (use session/transaction compatible pooler URL if needed; `alembic` requires direct session/port 5432 DDL connection) |
 | `LLM_PROVIDER` | `deterministic_local` | Set `http_json_compat` alongside `LLM_ENDPOINT_URL` and `LLM_API_KEY_ENV` for external JSON model routing |
 | `LLM_INPUT_COST_PER_1K_USD` / `LLM_OUTPUT_COST_PER_1K_USD` | unset | Enables cost estimation in `model_invocation_logs` |
 
 ---
 
-## 3. Migration & Release Procedure
+## 3. Background Processing & Worker Options
+
+### Operations Requiring a Background Worker
+
+The following paths enqueue records into PostgreSQL `background_jobs` (`FOR UPDATE SKIP LOCKED` with lease recovery, retries, and DLQ). When no `worker` process is active, these queued rows remain `PENDING`:
+
+| Operation / Endpoint | Queue `job_type` | Synchronous Fallback (No Worker Needed) |
+|---|---|---|
+| `POST /api/v1/resumes/{id}/extract-async` | `resume.extract_and_index` | `POST /api/v1/resumes/{id}/extract` followed by `POST /api/v1/resumes/{id}/profile/extract` |
+| `POST /api/v1/imports/{id}/execute` (`run_immediately=false`) | `data.import_execute` | Pass `run_immediately=true` |
+| `POST /api/v1/workspace/exports` (`run_immediately=false`) | `data.export_execute` | Pass `run_immediately=true` |
+| `POST /api/v1/workflows/{id}/run?async_mode=true` (or `auto_enqueue=true`) | `workflow.advance` | Use default `async_mode=false` (`auto_enqueue=false`) |
+| Post-import full graph refresh / reindex / expired-session cleanup / async blob delete retries | `talent_graph.sync_full`, `search.reindex_candidate`, `lifecycle.cleanup_expired_sessions`, `storage.delete_blob` | Call `POST /api/v1/talent-graph/sync`; profile updates update search synchronously; `DELETE /resumes/{id}` deletes storage inline first |
+
+### Worker Deployment Options
+
+1. **Render Background Worker (`render.yaml` `rolebridge-worker`):** Upgrade the Render workspace from Free to Starter ($7/mo per service) and deploy the worker service defined in [render.yaml](../render.yaml) (`python -m app.modules.background_jobs.worker`).
+2. **External Container Host / Cron Runner:** Run `backend/Dockerfile` with the same `DATABASE_URL`, `APP_SECRET_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `STORAGE_BACKEND=supabase` on any Docker host or scheduler:
+   - Continuous daemon: `python -m app.modules.background_jobs.worker`
+   - Single-batch scheduled drain: `python -m app.modules.background_jobs.worker --once`
+
+---
+
+## 4. Migration, Seeding & Privilege Hygiene Procedure
 
 1. **Enable `pgvector` in Supabase SQL Editor (first deploy):**
    ```sql
    CREATE EXTENSION IF NOT EXISTS vector;
    ```
-2. **Run Database Migrations (pre-deploy step):**
-   Render executes `alembic upgrade head` via `preDeployCommand` in `render.yaml` before routing traffic to new API instances, or run manually against a direct PostgreSQL URL:
+2. **Run Database Migrations:**
+   Paid Render plans execute `alembic upgrade head` automatically via `preDeployCommand` in [render.yaml](../render.yaml). On Render Free tier (where `Pre-Deploy Command` is disabled), generate or execute SQL migrations against PostgreSQL **before** rolling out API changes:
    ```bash
    cd backend
    alembic upgrade head
@@ -71,11 +101,18 @@ flowchart LR
    ```bash
    python -m scripts.import_onet --input data/onet_v29_sample.tsv
    ```
-4. **Provision Initial Admin User:** Create initial privileged accounts via controlled operational scripts or bootstrap procedures; public registration only grants `CANDIDATE`.
+4. **Provision and Scope Privileges Carefully:** Public `/auth/register` always creates `CANDIDATE` users only. Never assign `ADMIN` or `CANDIDATE` unnecessarily to synthetic QA accounts (`@example.com`). Promote a verified operator account via controlled SQL only when needed:
+   ```sql
+   INSERT INTO user_roles (user_id, role_id)
+   SELECT u.id, r.id
+   FROM users u, roles r
+   WHERE u.email = 'operator@your-domain.com' AND r.name = 'ADMIN'
+   ON CONFLICT DO NOTHING;
+   ```
 
 ---
 
-## 4. Health Checks & Monitoring
+## 5. Health Checks, Logging & Security Controls
 
 | Endpoint | Auth | Response / Purpose |
 |---|---|---|
@@ -83,25 +120,47 @@ flowchart LR
 | `GET /api/v1/health/ready` | Public | `200 {"status": "ready"}` or `503 {"status": "unavailable"}` — database connectivity probe without exposing internals |
 | `GET /api/v1/health/metrics` | `ADMIN` or `RECRUITER` | Returns aggregated API request counts, 4xx/5xx/429 counts, avg/p95 latency, database health, and `background_jobs` counts (`PENDING`, `RUNNING`, `FAILED`, `DEAD_LETTER`) |
 
----
-
-## 5. Backup, Restore & Rollback
-
-- **Backups:** Enable automated daily backups and Point-in-Time Recovery (PITR) on Supabase PostgreSQL. Take a logical snapshot prior to schema migrations:
-  ```bash
-  pg_dump --format=custom --no-owner "$DIRECT_DATABASE_URL" > rolebridge_pre_release.dump
-  ```
-- **Restore Verification:** Restore into a staging Postgres 16 + `pgvector` instance with `pg_restore --clean --if-exists` and run `GET /api/v1/health/ready` + smoke checks.
-- **Application Rollback:** Redeploy the previous healthy container revision on Render and Vercel before downgrading schema migrations.
-- **Migration Rollback:** Only downgrade migrations if no irreversible production data writes depend on the new revision:
-  ```bash
-  cd backend
-  alembic downgrade -1
-  ```
+- **Unified Access Logging & PII Redaction:** `uvicorn.access` is disabled (`--no-access-log` and logger suppression in `core/logging.py`) so every request emits a single structured JSON `rolebridge.access` record with `request_id`, `method`, `path`, sanitized `query` (redacting `token`, `secret`, `password`, `email`, `search`, `q`, `code`, `cookie`, and `signature` values to `[REDACTED]`), `status_code`, `latency_ms`, and `client_ip`.
+- **Trusted Proxy IP Resolution:** `TRUSTED_PROXY_IPS` supports exact IPs and CIDRs (set to `10.0.0.0/8,172.16.0.0/12,127.0.0.1/32` for Render ingress in `render.yaml`). `X-Forwarded-For` from untrusted peers is ignored.
 
 ---
 
-## 6. Known Operational Limitations
+## 6. Backup, Restore & Rollback
 
-- **Single-Process Rate Limiting:** `SlidingWindowRateLimiter` stores per-IP sliding windows in process memory. Multi-instance API deployments should additionally configure rate limiting at Cloudflare/Render/reverse-proxy edge layers.
-- **External Providers:** No external commercial LLM, OCR engine, or third-party ATS webhook secrets are pre-provisioned; deterministic local baselines remain active unless configured via environment variables.
+### Verified Supabase Backup State
+
+Inspection of the live `rolebridge-prod` Supabase project confirms:
+- **Plan:** Supabase **Free Plan**.
+- **Scheduled Backups:** **Not active** (`Free Plan does not include project backups. Upgrade to the Pro Plan for up to 7 days of scheduled backups.`).
+- **Point-in-Time Recovery (PITR):** **Not active** (Pro Plan add-on starting at $100/month).
+
+### Logical Backup & Restoration Procedure
+
+Until the database is upgraded to Supabase Pro, operators must take logical `pg_dump` backups before schema upgrades or bulk administrative edits and retain them in encrypted off-host storage:
+
+```bash
+# 1. Pre-release snapshot (run using direct PostgreSQL / Session Pooler connection)
+pg_dump --format=custom --no-owner --no-privileges "$DIRECT_DATABASE_URL" > rolebridge_backup_$(date +%Y%m%d_%H%M).dump
+
+# 2. Restore verification into a staging PostgreSQL 16 + pgvector database
+pg_restore --clean --if-exists --no-owner --no-privileges -d "$STAGING_DATABASE_URL" rolebridge_backup_YYYYMMDD_HHMM.dump
+
+# 3. Verify extensions, triggers, and API readiness
+psql "$STAGING_DATABASE_URL" -c "SELECT extname FROM pg_extension WHERE extname='vector'; SELECT version_num FROM alembic_version;"
+```
+
+Note that `rolebridge-private` objects stored in Supabase Storage are separate from PostgreSQL dumps; export or mirror bucket objects independently if cross-region storage backups are required.
+
+### Application & Schema Rollback
+
+- **Vercel Frontend:** Instant alias rollback via `vercel rollback` or Vercel Dashboard Deployments -> Promote Previous Production Deployment.
+- **Render Backend:** Deploy a prior verified Git commit / Docker image in Render Dashboard before rolling back database revisions.
+- **Database Migrations:** Only downgrade when no production rows rely on newly added columns or constraints (`cd backend && alembic downgrade -1`), and verify `pg_dump` backup exists first.
+
+---
+
+## 7. Known Operational Constraints & Rate Limiting
+
+- **Single-Process Rate Limiting Assessment:** `SlidingWindowRateLimiter` and `LoginBackoffTracker` (`core/rate_limit.py`) store sliding-window buckets and lockout counters in bounded in-memory dictionaries (`10,000` max tracked keys). Neither Redis nor Kafka is deployed in the RoleBridge stack. This design is safe for single-process deployments (`WEB_CONCURRENCY=1`, including Render Free tier); scaling to multiple API instances requires adding rate limiting at the reverse proxy/CDN (Cloudflare/Vercel/Render edge) or introducing a shared store.
+- **Render Free-Tier Constraints:** Inactive Free services sleep after ~15 minutes and incur a ~50+ second cold start on the next HTTP request; Free tier also lacks `Pre-Deploy Command` execution.
+- **Unconfigured Optional External Providers:** No commercial LLM API (`LLM_PROVIDER=deterministic_local`), paid OCR service, GPU `faster-whisper` host, ClamAV scanner, or external issuer credential verification registry API is configured in the live environment.

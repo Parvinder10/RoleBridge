@@ -30,6 +30,8 @@ services:
         sync: false
       - key: ALLOWED_HOSTS
         sync: false
+      - key: TRUSTED_PROXY_IPS
+        value: 10.0.0.0/8,172.16.0.0/12,127.0.0.1/32
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY

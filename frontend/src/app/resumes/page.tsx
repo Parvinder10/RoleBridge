@@ -166,6 +166,10 @@ export default function ResumesPage() {
                   onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
                   disabled={uploading}
                 />
+                <p style={{ margin: "0.35rem 0 0 0", fontSize: "0.8rem", color: "#64748B" }}>
+                  Individual resumes support PDF and DOCX (max 10 MB). For bulk candidate CSV or spreadsheet imports (up to 10,000+ / 100,000 rows), recruiters use{" "}
+                  <Link href="/data-workspace">Data Workspace</Link>.
+                </p>
               </div>
 
               {uploading && (

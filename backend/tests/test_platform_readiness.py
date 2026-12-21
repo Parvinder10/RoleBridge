@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.metrics import ops_metrics
 from app.core.network import validate_external_http_url
 from app.core.rate_limit import rate_limiter
@@ -312,3 +312,44 @@ def test_cross_origin_csrf_session_endpoint_and_render_port_cmd(
         encoding="utf-8"
     )
     assert "${PORT:-8000}" in df
+
+
+def test_import_storage_uses_supabase_backend_and_streams_csv_temp_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.modules.ingestion.service as ing_srv
+
+    stored_blobs: dict[str, bytes] = {}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        path = req.url.path
+        if req.method == "POST":
+            stored_blobs[path.rsplit("/", 1)[-1]] = req.content
+            return httpx.Response(200, json={"Key": path})
+        if req.method == "GET":
+            key = path.rsplit("/", 1)[-1]
+            if key in stored_blobs:
+                return httpx.Response(200, content=stored_blobs[key])
+            return httpx.Response(404)
+        return httpx.Response(405)
+
+    monkeypatch.setenv("STORAGE_BACKEND", "supabase")
+    monkeypatch.setenv("SUPABASE_URL", "https://proj.supabase.co")
+    monkeypatch.setenv("SUPABASE_STORAGE_BUCKET", "rolebridge-private")
+    get_settings.cache_clear()
+    try:
+        storage = ing_srv.get_import_storage()
+        assert isinstance(storage, SupabasePrivateStorage)
+        storage.transport = httpx.MockTransport(handler)
+        key = "11111111-1111-4111-8111-111111111111.csv"
+        tmp_csv = tmp_path / "sample.csv"
+        tmp_csv.write_text("external_key,full_name\nk1,Jane Doe\n", encoding="utf-8")
+        storage.save_from_temp(tmp_csv, key)
+        with ing_srv._open_import_file(storage, key, "csv") as local_tmp:
+            assert local_tmp.exists()
+            assert "Jane Doe" in local_tmp.read_text(encoding="utf-8")
+        assert not local_tmp.exists()
+    finally:
+        for env_k in ("STORAGE_BACKEND", "SUPABASE_URL", "SUPABASE_STORAGE_BUCKET"):
+            monkeypatch.delenv(env_k, raising=False)
+        get_settings.cache_clear()

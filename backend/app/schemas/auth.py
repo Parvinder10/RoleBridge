@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field
@@ -34,3 +35,12 @@ class AuthResponse(BaseModel):
 
 class RoleAssignmentRequest(BaseModel):
     role: RoleName
+
+
+class DemoLoginRequest(BaseModel):
+    role: Literal["recruiter", "candidate"] = "recruiter"
+
+
+class DemoConfigOut(BaseModel):
+    demo_login_enabled: bool
+    roles: list[str]

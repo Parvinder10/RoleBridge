@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import AuthContext, require_roles
 from app.core.rate_limit import enforce_rate_limit
-from app.core.storage import LocalPrivateStorage
+from app.core.storage import StorageBackend
 from app.models.identity import RoleName
 from app.modules.ingestion.service import (
     build_rejection_report,
@@ -42,7 +42,7 @@ async def preview_import_upload(
     auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
     _rl: None = Depends(enforce_rate_limit("upload")),
     db: Session = Depends(get_db),
-    storage: LocalPrivateStorage = Depends(get_import_storage),
+    storage: StorageBackend = Depends(get_import_storage),
 ) -> ImportPreviewResponse:
     return await upload_and_preview_import(
         db,
@@ -59,7 +59,7 @@ def switch_import_sheet(
     sheet_name: str = Query(..., min_length=1, max_length=128),
     _auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
     db: Session = Depends(get_db),
-    storage: LocalPrivateStorage = Depends(get_import_storage),
+    storage: StorageBackend = Depends(get_import_storage),
 ) -> ImportPreviewResponse:
     return select_import_sheet(db, import_id=import_id, sheet_name=sheet_name, storage=storage)
 
@@ -70,7 +70,7 @@ def dry_run_validate_import(
     config: ImportConfigIn,
     _auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
     db: Session = Depends(get_db),
-    storage: LocalPrivateStorage = Depends(get_import_storage),
+    storage: StorageBackend = Depends(get_import_storage),
 ) -> ImportValidationSummary:
     return validate_import_dataset(db, import_id=import_id, config=config, storage=storage)
 
@@ -85,7 +85,7 @@ def execute_import(
     config: ImportConfigIn,
     auth: AuthContext = Depends(require_roles(RoleName.RECRUITER, RoleName.ADMIN)),
     db: Session = Depends(get_db),
-    storage: LocalPrivateStorage = Depends(get_import_storage),
+    storage: StorageBackend = Depends(get_import_storage),
 ) -> DataImportOut:
     return queue_import_execution(
         db,

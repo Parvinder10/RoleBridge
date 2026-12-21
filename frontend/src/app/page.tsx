@@ -66,6 +66,9 @@ export default function HomePage() {
                 <Link href="/search" className="btn btn-secondary">
                   Candidate Search
                 </Link>
+                <Link href="/data-workspace" className="btn btn-secondary">
+                  CSV Import & Data Workspace
+                </Link>
               </>
             )}
           </div>

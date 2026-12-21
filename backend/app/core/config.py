@@ -87,6 +87,11 @@ class Settings(BaseSettings):
     supabase_storage_bucket: str = "rolebridge-private"
     supabase_service_role_key_env: str = "SUPABASE_SERVICE_ROLE_KEY"
 
+    # Demo login (explicitly opt-in for live demos; never grants ADMIN)
+    demo_login_enabled: bool = False
+    demo_recruiter_email: str = "demo.recruiter@rolebridge.demo"
+    demo_candidate_email: str = "demo.candidate@rolebridge.demo"
+
     # Reverse proxy, trusted hosts & rate limiting (single-process in-memory limiter)
     trusted_proxy_ips: str = ""
     allowed_hosts: str = "*"

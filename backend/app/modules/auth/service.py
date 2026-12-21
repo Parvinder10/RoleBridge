@@ -1,10 +1,13 @@
+import secrets
 import uuid
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.rate_limit import login_backoff
 from app.core.security import (
@@ -17,7 +20,13 @@ from app.core.security import (
 )
 from app.models.identity import Candidate, Role, RoleName, User, UserRole, UserSession
 from app.modules.audit.service import record_audit_event
-from app.schemas.auth import AuthResponse, LoginRequest, RegisterRequest, UserOut
+from app.schemas.auth import (
+    AuthResponse,
+    DemoConfigOut,
+    LoginRequest,
+    RegisterRequest,
+    UserOut,
+)
 
 
 def _get_user_roles(db: Session, user_id: uuid.UUID) -> list[str]:
@@ -189,3 +198,87 @@ def assign_role_to_user(
         )
         db.commit()
     return _build_user_out(db, target_user)
+
+
+def get_demo_config() -> DemoConfigOut:
+    enabled = get_settings().demo_login_enabled
+    return DemoConfigOut(
+        demo_login_enabled=enabled,
+        roles=["recruiter", "candidate"] if enabled else [],
+    )
+
+
+def demo_login(
+    db: Session,
+    *,
+    role: Literal["recruiter", "candidate"],
+    client_ip: str = "unknown",
+) -> tuple[AuthResponse, str]:
+    settings = get_settings()
+    if not settings.demo_login_enabled:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "DEMO_LOGIN_DISABLED",
+            "Demo login is disabled in this environment.",
+        )
+
+    if role == "recruiter":
+        target_email = settings.demo_recruiter_email.lower().strip()
+        desired_roles = [RoleName.RECRUITER.value, RoleName.REVIEWER.value]
+        create_candidate = False
+        default_name = "Demo Recruiter"
+    else:
+        target_email = settings.demo_candidate_email.lower().strip()
+        desired_roles = [RoleName.CANDIDATE.value]
+        create_candidate = True
+        default_name = "Demo Candidate"
+
+    user = db.scalar(select(User).where(User.email == target_email))
+    if user is None:
+        user = User(
+            email=target_email,
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+        )
+        db.add(user)
+        db.flush()
+        for role_name in desired_roles:
+            role_row = db.scalar(select(Role).where(Role.name == role_name))
+            if role_row is None:
+                raise AppError(
+                    status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    "ROLE_SEED_MISSING",
+                    f"Required role '{role_name}' is not seeded.",
+                )
+            db.add(UserRole(user_id=user.id, role_id=role_row.id))
+        if create_candidate:
+            db.add(Candidate(user_id=user.id, full_name=default_name, email=target_email))
+        db.flush()
+
+    if not user.is_active:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "DEMO_ACCOUNT_INACTIVE",
+            "Demo user account is inactive.",
+        )
+
+    roles = _get_user_roles(db, user.id)
+    if RoleName.ADMIN.value in roles:
+        raise AppError(
+            status.HTTP_403_FORBIDDEN,
+            "DEMO_ADMIN_FORBIDDEN",
+            "Demo login cannot issue administrative sessions.",
+        )
+
+    login_backoff.record_success(email=target_email, client_ip=client_ip)
+    raw_token, csrf_token = _create_session(db, user.id)
+    record_audit_event(
+        db,
+        actor_id=user.id,
+        actor_role=roles[0] if roles else None,
+        action="LOGIN_DEMO_SUCCEEDED",
+        entity_type="user",
+        entity_id=user.id,
+        metadata={"demo_role": role},
+    )
+    db.commit()
+    return AuthResponse(user=_build_user_out(db, user), csrf_token=csrf_token), raw_token

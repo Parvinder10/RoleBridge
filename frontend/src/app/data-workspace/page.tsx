@@ -403,7 +403,7 @@ export default function DataWorkspacePage() {
               RoleBridge Data Engineering & Manual Workspace
             </h1>
             <p style={{ color: "#94A3B8", fontSize: "0.88rem" }}>
-              Universal dataset ingestion (up to 100,000 rows), spreadsheet-style editing with optimistic locking, ETL quality tracking, and background exports.
+              Universal CSV &amp; dataset ingestion (10,000+ up to 100,000 rows), spreadsheet-style editing with optimistic locking, ETL quality tracking, and background exports.
             </p>
           </div>
           <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
@@ -411,6 +411,7 @@ export default function DataWorkspacePage() {
               <button
                 key={k}
                 type="button"
+                className="ws-surface-hover"
                 onClick={() => {
                   setTab(k);
                   setError(null);
@@ -796,9 +797,12 @@ export default function DataWorkspacePage() {
         {tab === "import" && (
           <div style={{ display: "grid", gap: "1rem" }}>
             <section style={{ background: "#111C2C", border: "1px solid #1B2A41", padding: "1rem", borderRadius: 8 }}>
-              <h2 style={{ fontSize: "1.05rem", fontWeight: 600, marginBottom: "0.5rem" }}>
+              <h2 style={{ fontSize: "1.05rem", fontWeight: 600, marginBottom: "0.25rem" }}>
                 Universal File Import Wizard (CSV, TSV, XLSX, XLS, JSON, JSONL, PDF, DOCX)
               </h2>
+              <p style={{ margin: "0 0 0.75rem 0", fontSize: "0.82rem", color: "#94A3B8" }}>
+                Supports CSV and structured files of 10,000+ rows (up to 100,000 rows max per upload) as well as PDF and DOCX documents.
+              </p>
               <form onSubmit={handlePreviewUpload} style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center" }}>
                 <input
                   type="file"

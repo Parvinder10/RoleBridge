@@ -1,9 +1,13 @@
 import csv
 import io
 import json
+import tempfile
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from fastapi import UploadFile, status
@@ -12,7 +16,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.core.storage import LocalPrivateStorage, StorageError
+from app.core.storage import (
+    LocalPrivateStorage,
+    StorageBackend,
+    StorageError,
+    create_private_storage,
+)
 from app.models.data_workspace import DataImport, DataImportRow, EtlPipelineRun, TalentRecord
 from app.models.search import CandidateSearchDocument
 from app.models.talent_graph import TalentGraphEdge, TalentGraphNode
@@ -37,11 +46,29 @@ from app.schemas.ingestion import (
 )
 
 
-def get_import_storage() -> LocalPrivateStorage:
-    return LocalPrivateStorage(
-        get_settings().data_import_storage_root,
+def get_import_storage() -> StorageBackend:
+    return create_private_storage(
+        kind="imports",
+        local_root=get_settings().data_import_storage_root,
         allowed_extensions=ALLOWED_INGESTION_FORMATS,
     )
+
+
+@contextmanager
+def _open_import_file(
+    storage: StorageBackend, storage_key: str, file_format: str
+) -> Iterator[Path]:
+    if isinstance(storage, LocalPrivateStorage):
+        yield storage.resolve_path(storage_key)
+        return
+    raw = storage.read_bytes(storage_key)
+    with tempfile.NamedTemporaryFile(delete=False, suffix=f".{file_format}") as tmp:
+        tmp.write(raw)
+        tmp_path = Path(tmp.name)
+    try:
+        yield tmp_path
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 def _to_import_out(imp: DataImport) -> DataImportOut:
@@ -88,7 +115,7 @@ async def upload_and_preview_import(
     user_id: uuid.UUID,
     actor_role: str,
     file: UploadFile,
-    storage: LocalPrivateStorage,
+    storage: StorageBackend,
     tenant_key: str = "default",
 ) -> ImportPreviewResponse:
     settings = get_settings()
@@ -110,9 +137,9 @@ async def upload_and_preview_import(
             "Failed to persist uploaded dataset to private storage.",
         ) from exc
 
-    stored_path = storage.resolve_path(storage_key)
     try:
-        meta = inspect_dataset_file(stored_path, fmt=validated.file_format)
+        with _open_import_file(storage, storage_key, validated.file_format) as stored_path:
+            meta = inspect_dataset_file(stored_path, fmt=validated.file_format)
     except Exception:
         storage.delete(storage_key)
         raise
@@ -183,14 +210,14 @@ def select_import_sheet(
     *,
     import_id: uuid.UUID,
     sheet_name: str,
-    storage: LocalPrivateStorage,
+    storage: StorageBackend,
 ) -> ImportPreviewResponse:
     imp = db.get(DataImport, import_id)
     if imp is None or not imp.storage_key:
         raise AppError(status.HTTP_404_NOT_FOUND, "IMPORT_NOT_FOUND", "Import record not found.")
 
-    stored_path = storage.resolve_path(imp.storage_key)
-    meta = inspect_dataset_file(stored_path, fmt=imp.file_format, sheet_name=sheet_name)
+    with _open_import_file(storage, imp.storage_key, imp.file_format) as stored_path:
+        meta = inspect_dataset_file(stored_path, fmt=imp.file_format, sheet_name=sheet_name)
     imp.sheet_name = meta["sheet_name"]
     imp.headers_json = meta["headers"]
     imp.preview_rows_json = meta["preview_rows"]
@@ -219,7 +246,7 @@ def validate_import_dataset(
     *,
     import_id: uuid.UUID,
     config: ImportConfigIn,
-    storage: LocalPrivateStorage,
+    storage: StorageBackend,
     sample_limit: int = 500,
 ) -> ImportValidationSummary:
     imp = db.get(DataImport, import_id)
@@ -233,7 +260,6 @@ def validate_import_dataset(
         missing_req.append("full_name")
 
     alias_lookup = build_skill_alias_lookup(db)
-    stored_path = storage.resolve_path(imp.storage_key)
 
     from app.modules.integrations.contracts import (
         resolve_contract_fields,
@@ -255,48 +281,53 @@ def validate_import_dataset(
     checked = 0
     sample_errors: list[dict[str, Any]] = []
 
-    for row_num, raw_row, parse_err in iter_dataset_rows(
-        stored_path,
-        fmt=imp.file_format,
-        encoding=imp.detected_encoding,
-        sheet_name=config.sheet_name or imp.sheet_name,
-    ):
-        checked += 1
-        if parse_err or raw_row is None:
-            invalid_count += 1
-            if len(sample_errors) < 20:
-                sample_errors.append({"row_number": row_num, "errors": [{"message": parse_err}]})
-        else:
-            etled = normalize_and_validate_record(
-                raw_row,
-                mapping=mapping,
-                alias_lookup=alias_lookup,
-                source_type="bulk_import_validation",
-            )
-            if not etled.errors:
-                contract_view = {
-                    **etled.payload,
-                    "skills": etled.payload.get("skills_json"),
-                }
-                c_issues = validate_record_against_fields(
-                    contract_view, fields_spec=contract_fields, row_index=row_num
-                )
-                for ci in c_issues:
-                    etled.errors.append({"field": ci.field, "code": ci.code, "message": ci.message})
-            if etled.errors:
+    with _open_import_file(storage, imp.storage_key, imp.file_format) as stored_path:
+        for row_num, raw_row, parse_err in iter_dataset_rows(
+            stored_path,
+            fmt=imp.file_format,
+            encoding=imp.detected_encoding,
+            sheet_name=config.sheet_name or imp.sheet_name,
+        ):
+            checked += 1
+            if parse_err or raw_row is None:
                 invalid_count += 1
                 if len(sample_errors) < 20:
-                    sample_errors.append({"row_number": row_num, "errors": etled.errors})
+                    sample_errors.append(
+                        {"row_number": row_num, "errors": [{"message": parse_err}]}
+                    )
             else:
-                ukey_val = etled.payload.get(config.unique_key)
-                if ukey_val:
-                    sval = str(ukey_val).lower()
-                    if sval in seen_keys:
-                        dup_count += 1
-                    seen_keys.add(sval)
-                valid_count += 1
-        if checked >= sample_limit:
-            break
+                etled = normalize_and_validate_record(
+                    raw_row,
+                    mapping=mapping,
+                    alias_lookup=alias_lookup,
+                    source_type="bulk_import_validation",
+                )
+                if not etled.errors:
+                    contract_view = {
+                        **etled.payload,
+                        "skills": etled.payload.get("skills_json"),
+                    }
+                    c_issues = validate_record_against_fields(
+                        contract_view, fields_spec=contract_fields, row_index=row_num
+                    )
+                    for ci in c_issues:
+                        etled.errors.append(
+                            {"field": ci.field, "code": ci.code, "message": ci.message}
+                        )
+                if etled.errors:
+                    invalid_count += 1
+                    if len(sample_errors) < 20:
+                        sample_errors.append({"row_number": row_num, "errors": etled.errors})
+                else:
+                    ukey_val = etled.payload.get(config.unique_key)
+                    if ukey_val:
+                        sval = str(ukey_val).lower()
+                        if sval in seen_keys:
+                            dup_count += 1
+                        seen_keys.add(sval)
+                    valid_count += 1
+            if checked >= sample_limit:
+                break
 
     err_ratio = (invalid_count / checked) if checked > 0 else 1.0
     can_proceed = (not missing_req) and (
@@ -471,7 +502,7 @@ def execute_import_job(
     db: Session,
     *,
     import_id: uuid.UUID,
-    storage: LocalPrivateStorage | None = None,
+    storage: StorageBackend | None = None,
 ) -> DataImportOut:
     imp = db.get(DataImport, import_id)
     if imp is None or not imp.storage_key:
@@ -481,7 +512,6 @@ def execute_import_job(
         return _to_import_out(imp)
 
     store = storage or get_import_storage()
-    stored_path = store.resolve_path(imp.storage_key)
 
     cfg = dict(imp.config_json or {})
     mapping = dict(imp.mapping_json or {})
@@ -580,68 +610,31 @@ def execute_import_job(
     max_rows = get_settings().data_import_max_rows
     now_ts = datetime.now(UTC)
 
-    for row_num, raw_row, parse_err in iter_dataset_rows(
-        stored_path,
-        fmt=imp.file_format,
-        encoding=imp.detected_encoding,
-        sheet_name=imp.sheet_name,
-    ):
-        if row_num > max_rows:
-            break
-        raw_cnt += 1
-
-        if parse_err or raw_row is None:
-            failed_cnt += 1
-            err_batch.append(
-                {
-                    "id": uuid.uuid4(),
-                    "import_id": imp.id,
-                    "row_number": row_num,
-                    "etl_stage": "RAW",
-                    "outcome": "FAILED",
-                    "raw_payload_json": {"raw_error": parse_err or "Unparseable row"},
-                    "normalized_payload_json": None,
-                    "errors_json": [
-                        {"code": "PARSE_ERROR", "message": parse_err or "Invalid row."}
-                    ],
-                    "created_at": now_ts,
-                }
-            )
-            if on_invalid == "fail_import":
-                critical_aborted = True
+    with _open_import_file(store, imp.storage_key, imp.file_format) as stored_path:
+        for row_num, raw_row, parse_err in iter_dataset_rows(
+            stored_path,
+            fmt=imp.file_format,
+            encoding=imp.detected_encoding,
+            sheet_name=imp.sheet_name,
+        ):
+            if row_num > max_rows:
                 break
-        else:
-            etled = normalize_and_validate_record(
-                raw_row,
-                mapping=mapping,
-                alias_lookup=alias_lookup,
-                source_type="bulk_import",
-                actor_id=str(imp.initiated_by) if imp.initiated_by else None,
-                import_id=str(imp.id),
-                row_number=row_num,
-            )
-            if not etled.errors:
-                contract_view = {
-                    **etled.payload,
-                    "skills": etled.payload.get("skills_json"),
-                }
-                c_issues = validate_record_against_fields(
-                    contract_view, fields_spec=contract_fields, row_index=row_num
-                )
-                for ci in c_issues:
-                    etled.errors.append({"field": ci.field, "code": ci.code, "message": ci.message})
-            if etled.errors:
+            raw_cnt += 1
+
+            if parse_err or raw_row is None:
                 failed_cnt += 1
                 err_batch.append(
                     {
                         "id": uuid.uuid4(),
                         "import_id": imp.id,
                         "row_number": row_num,
-                        "etl_stage": "VALIDATED",
+                        "etl_stage": "RAW",
                         "outcome": "FAILED",
-                        "raw_payload_json": etled.payload["raw_data_json"],
+                        "raw_payload_json": {"raw_error": parse_err or "Unparseable row"},
                         "normalized_payload_json": None,
-                        "errors_json": etled.errors,
+                        "errors_json": [
+                            {"code": "PARSE_ERROR", "message": parse_err or "Invalid row."}
+                        ],
                         "created_at": now_ts,
                     }
                 )
@@ -649,49 +642,91 @@ def execute_import_job(
                     critical_aborted = True
                     break
             else:
-                val_cnt += 1
-                ukey_val = etled.payload.get(unique_key)
-                if ukey_val:
-                    s_key = str(ukey_val).lower()
-                    if s_key in seen_in_file:
-                        dup_cnt += 1
-                        skipped_cnt += 1
-                        err_batch.append(
-                            {
-                                "id": uuid.uuid4(),
-                                "import_id": imp.id,
-                                "row_number": row_num,
-                                "etl_stage": "VALIDATED",
-                                "outcome": "DUPLICATE",
-                                "raw_payload_json": etled.payload["raw_data_json"],
-                                "normalized_payload_json": None,
-                                "errors_json": [
-                                    {
-                                        "code": "DUPLICATE_IN_FILE",
-                                        "message": f"Duplicate {unique_key} within uploaded file.",
-                                    }
-                                ],
-                                "created_at": now_ts,
-                            }
-                        )
-                        continue
-                    seen_in_file.add(s_key)
-
-                valid_batch.append(
-                    (row_num, etled.payload, etled.is_incomplete, etled.is_contradictory)
+                etled = normalize_and_validate_record(
+                    raw_row,
+                    mapping=mapping,
+                    alias_lookup=alias_lookup,
+                    source_type="bulk_import",
+                    actor_id=str(imp.initiated_by) if imp.initiated_by else None,
+                    import_id=str(imp.id),
+                    row_number=row_num,
                 )
+                if not etled.errors:
+                    contract_view = {
+                        **etled.payload,
+                        "skills": etled.payload.get("skills_json"),
+                    }
+                    c_issues = validate_record_against_fields(
+                        contract_view, fields_spec=contract_fields, row_index=row_num
+                    )
+                    for ci in c_issues:
+                        etled.errors.append(
+                            {"field": ci.field, "code": ci.code, "message": ci.message}
+                        )
+                if etled.errors:
+                    failed_cnt += 1
+                    err_batch.append(
+                        {
+                            "id": uuid.uuid4(),
+                            "import_id": imp.id,
+                            "row_number": row_num,
+                            "etl_stage": "VALIDATED",
+                            "outcome": "FAILED",
+                            "raw_payload_json": etled.payload["raw_data_json"],
+                            "normalized_payload_json": None,
+                            "errors_json": etled.errors,
+                            "created_at": now_ts,
+                        }
+                    )
+                    if on_invalid == "fail_import":
+                        critical_aborted = True
+                        break
+                else:
+                    val_cnt += 1
+                    ukey_val = etled.payload.get(unique_key)
+                    if ukey_val:
+                        s_key = str(ukey_val).lower()
+                        if s_key in seen_in_file:
+                            dup_cnt += 1
+                            skipped_cnt += 1
+                            err_batch.append(
+                                {
+                                    "id": uuid.uuid4(),
+                                    "import_id": imp.id,
+                                    "row_number": row_num,
+                                    "etl_stage": "VALIDATED",
+                                    "outcome": "DUPLICATE",
+                                    "raw_payload_json": etled.payload["raw_data_json"],
+                                    "normalized_payload_json": None,
+                                    "errors_json": [
+                                        {
+                                            "code": "DUPLICATE_IN_FILE",
+                                            "message": (
+                                                f"Duplicate {unique_key} within uploaded file."
+                                            ),
+                                        }
+                                    ],
+                                    "created_at": now_ts,
+                                }
+                            )
+                            continue
+                        seen_in_file.add(s_key)
 
-        if (len(valid_batch) + len(err_batch)) >= batch_size:
-            _commit_chunk()
-            # Check cooperative cancellation between committed batches
-            cur_status = db.scalar(
-                select(DataImport.status)
-                .where(DataImport.id == imp.id)
-                .execution_options(populate_existing=True)
-            )
-            if cur_status == "CANCELLED":
-                cancelled = True
-                break
+                    valid_batch.append(
+                        (row_num, etled.payload, etled.is_incomplete, etled.is_contradictory)
+                    )
+
+            if (len(valid_batch) + len(err_batch)) >= batch_size:
+                _commit_chunk()
+                # Check cooperative cancellation between committed batches
+                cur_status = db.scalar(
+                    select(DataImport.status)
+                    .where(DataImport.id == imp.id)
+                    .execution_options(populate_existing=True)
+                )
+                if cur_status == "CANCELLED":
+                    cancelled = True
+                    break
 
     if (valid_batch or err_batch) and not cancelled and not critical_aborted:
         _commit_chunk()
@@ -801,7 +836,7 @@ def queue_import_execution(
     user_id: uuid.UUID,
     actor_role: str,
     config: ImportConfigIn,
-    storage: LocalPrivateStorage,
+    storage: StorageBackend,
 ) -> DataImportOut:
     imp = db.get(DataImport, import_id)
     if imp is None or not imp.storage_key:

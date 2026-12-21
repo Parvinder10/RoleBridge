@@ -67,8 +67,8 @@ export default function CandidateProfilePage() {
       setProfile(prof);
       setResumes(resList);
       const active = resList.find((r) => r.is_active) || resList[0];
-      if (active && !selectedResumeId) {
-        setSelectedResumeId(active.id);
+      if (active) {
+        setSelectedResumeId((prev) => prev || active.id);
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -79,10 +79,19 @@ export default function CandidateProfilePage() {
     } finally {
       setLoading(false);
     }
-  }, [router, selectedResumeId]);
+  }, [router]);
 
   useEffect(() => {
-    loadData();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) {
+        return loadData();
+      }
+      return undefined;
+    });
+    return () => {
+      active = false;
+    };
   }, [loadData]);
 
   async function handleExtractProfile(force = false) {

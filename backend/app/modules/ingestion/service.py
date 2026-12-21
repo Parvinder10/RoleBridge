@@ -6,7 +6,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -767,7 +767,7 @@ def execute_import_job(
                 db,
                 job_type="talent_graph.sync_full",
                 idempotency_key=f"tg_sync:{imp.id}",
-                payload={"limit_records": len(sync_graph_ids)},
+                payload={"limit_records": len(sync_graph_ids), "tenant_key": imp.tenant_key},
             )
 
     duration_ms = max(0, int((time.perf_counter() - t0) * 1000))
@@ -858,7 +858,29 @@ def queue_import_execution(
         job_type="data.import_execute",
         idempotency_key=f"data_import:{imp.id}",
         payload={"import_id": str(imp.id)},
+        max_attempts=1 if config.run_immediately else 3,
     )
+    owned_inline_lease = False
+    if config.run_immediately:
+        if job.status == "RUNNING" and job.locked_by != "inline-exec":
+            raise AppError(
+                status.HTTP_409_CONFLICT,
+                "IMPORT_ALREADY_RUNNING",
+                "A background worker is already executing this import.",
+            )
+        if job.status == "PENDING":
+            now_inline = datetime.now(UTC)
+            job.status = "RUNNING"
+            job.attempts += 1
+            job.locked_by = "inline-exec"
+            job.started_at = job.started_at or now_inline
+            job.lease_expires_at = now_inline + timedelta(
+                seconds=get_settings().worker_lease_seconds
+            )
+            owned_inline_lease = True
+        elif job.locked_by == "inline-exec":
+            owned_inline_lease = True
+
     imp.background_job_id = job.id
     record_audit_event(
         db,
@@ -872,13 +894,20 @@ def queue_import_execution(
     db.commit()
 
     if config.run_immediately:
-        from app.modules.background_jobs.service import mark_job_succeeded
+        from app.modules.background_jobs.service import mark_job_failed, mark_job_succeeded
 
-        res = execute_import_job(db, import_id=imp.id, storage=storage)
-        job_row = db.get(type(job), job.id)
-        if job_row and job_row.status == "PENDING":
-            job_row.locked_by = "inline-exec"
-            db.flush()
+        try:
+            res = execute_import_job(db, import_id=imp.id, storage=storage)
+        except Exception as exc:
+            if owned_inline_lease:
+                mark_job_failed(
+                    db,
+                    job_id=job.id,
+                    worker_id="inline-exec",
+                    error_message=f"{type(exc).__name__}: {exc}",
+                )
+            raise
+        if owned_inline_lease:
             mark_job_succeeded(db, job_id=job.id, worker_id="inline-exec")
         return res
 

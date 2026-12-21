@@ -92,7 +92,16 @@ export default function EvaluationsPage() {
   }, [router]);
 
   useEffect(() => {
-    void loadAll();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) {
+        return loadAll();
+      }
+      return undefined;
+    });
+    return () => {
+      active = false;
+    };
   }, [loadAll]);
 
   async function handleExecuteRun() {

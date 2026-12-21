@@ -59,21 +59,28 @@ export default function AssessmentsPage() {
   }, []);
 
   useEffect(() => {
+    let active = true;
     const params = new URLSearchParams(window.location.search);
     const qCand = params.get("candidate_id");
     const qJobVer = params.get("job_version_id");
-    if (qCand) setCandidateId(qCand);
-    if (qJobVer) setJobVersionId(qJobVer);
 
     apiFetch<User>("/auth/me")
       .then(async (u) => {
+        if (!active) return;
+        if (qCand) setCandidateId(qCand);
+        if (qJobVer) setJobVersionId(qJobVer);
         setUser(u);
         await loadData(u);
       })
       .catch(() => {
-        router.push("/login");
+        if (active) router.push("/login");
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [router, loadData]);
 
   async function handleEvaluate(e: FormEvent) {

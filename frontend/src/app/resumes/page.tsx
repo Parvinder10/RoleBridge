@@ -55,7 +55,16 @@ export default function ResumesPage() {
   }, [router]);
 
   useEffect(() => {
-    loadData();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) {
+        return loadData();
+      }
+      return undefined;
+    });
+    return () => {
+      active = false;
+    };
   }, [loadData]);
 
   async function handleUpload(e: FormEvent) {

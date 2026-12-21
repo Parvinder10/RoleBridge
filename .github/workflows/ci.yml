@@ -69,7 +69,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
@@ -87,7 +87,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Start Docker Compose stack
         run: |
           cp .env.example .env
@@ -101,7 +101,12 @@ jobs:
             fi
             sleep 2
           done
+          docker compose ps --status running
           curl -sf http://localhost:8000/api/v1/health/ready
+      - name: Verify worker container and --once CLI
+        run: |
+          docker compose ps --services --filter "status=running" | grep -qx "worker"
+          docker compose exec -T worker python -m app.modules.background_jobs.worker --once
       - name: Seed O*NET and E2E recruiter user
         run: |
           docker compose exec -T api python -m scripts.import_onet --input data/onet_v29_sample.tsv

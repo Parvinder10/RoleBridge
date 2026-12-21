@@ -299,3 +299,144 @@ def test_session_cleanup_and_candidate_privacy_export_and_anonymize(client, db_s
     assert refreshed_crit is not None
     assert refreshed_crit.evidence_refs[0]["evidence_purged"] is True
     assert "Sensitive PII snippet" not in str(refreshed_crit.evidence_refs)
+
+
+def test_worker_async_export_and_tenant_graph_isolation(client, db_session, tmp_path, monkeypatch):
+    from app.core.config import get_settings
+    from app.models.data_workspace import DataExport, TalentRecord
+    from app.models.talent_graph import TalentGraphNode
+    from app.modules.background_jobs.worker import dispatch_job
+
+    db_session.execute(delete(BackgroundJob))
+    db_session.commit()
+
+    monkeypatch.setenv("DATA_EXPORT_STORAGE_ROOT", str(tmp_path / "exports"))
+    get_settings.cache_clear()
+    try:
+        owner_rec = create_user_with_role(
+            db_session,
+            email="worker_exp_owner@example.com",
+            password="StrongPass!123",
+            role_name=RoleName.RECRUITER,
+        )
+        other_rec = create_user_with_role(
+            db_session,
+            email="worker_exp_other@example.com",
+            password="StrongPass!123",
+            role_name=RoleName.RECRUITER,
+        )
+        db_session.add(
+            TalentRecord(
+                id=uuid.uuid4(),
+                tenant_key="default",
+                external_key="WORKER-DEF-1",
+                full_name="Default Tenant Engineer",
+                email="def@example.com",
+                skills_json=["Python"],
+                created_by=owner_rec.id,
+            )
+        )
+        org_beta_rec_id = uuid.uuid4()
+        db_session.add(
+            TalentRecord(
+                id=org_beta_rec_id,
+                tenant_key="org_beta",
+                external_key="WORKER-BETA-1",
+                full_name="Beta Tenant Engineer",
+                email="beta@example.com",
+                skills_json=["Rust"],
+                created_by=owner_rec.id,
+            )
+        )
+        db_session.commit()
+
+        owner_csrf = _login(client, owner_rec.email, "StrongPass!123")
+        queued_exp = client.post(
+            "/api/v1/workspace/exports",
+            json={"export_format": "csv", "include_sensitive": False, "run_immediately": False},
+            headers={"X-CSRF-Token": owner_csrf},
+        )
+        assert queued_exp.status_code == 202
+        exp_id = uuid.UUID(queued_exp.json()["id"])
+        assert queued_exp.json()["status"] == "QUEUED"
+        assert queued_exp.json()["background_job_id"] is not None
+
+        # Cross-tenant header must be rejected on download attempt and listing
+        assert (
+            client.get(
+                f"/api/v1/workspace/exports/{exp_id}/download",
+                headers={"X-Tenant-Key": "org_beta"},
+            ).status_code
+            == 403
+        )
+
+        # Worker processes queued data.export_execute job
+        assert process_one_job(db_session, worker_id="export-worker") is True
+        db_session.expire_all()
+        exp_row = db_session.get(DataExport, exp_id)
+        assert exp_row is not None
+        assert exp_row.status == "COMPLETED"
+        assert exp_row.row_count == 1
+        job_row = db_session.get(BackgroundJob, exp_row.background_job_id)
+        assert job_row is not None
+        assert job_row.status == "SUCCEEDED"
+
+        dl = client.get(f"/api/v1/workspace/exports/{exp_id}/download")
+        assert dl.status_code == 200
+        assert "WORKER-DEF-1" in dl.text
+        assert "WORKER-BETA-1" not in dl.text
+
+        # Other recruiter (non-owner, non-admin) is forbidden from downloading owner's export
+        _login(client, other_rec.email, "StrongPass!123")
+        assert client.get(f"/api/v1/workspace/exports/{exp_id}/download").status_code == 403
+
+        # Worker talent_graph.sync_full uses payload tenant_key instead of default tenant
+        dispatch_job(
+            db_session,
+            job_type="talent_graph.sync_full",
+            payload={"limit_records": 50, "tenant_key": "org_beta"},
+        )
+        beta_node = db_session.query(TalentGraphNode).filter_by(entity_id=org_beta_rec_id).first()
+        assert beta_node is not None
+        default_node = (
+            db_session.query(TalentGraphNode)
+            .filter_by(label="Default Tenant Engineer", node_type="talent_record")
+            .first()
+        )
+        assert default_node is None
+    finally:
+        get_settings.cache_clear()
+
+
+def test_inline_execution_sets_running_lease_and_marks_failed_on_error(
+    client, db_session, monkeypatch
+):
+    from app.core.storage import LocalPrivateStorage, StorageError
+
+    db_session.execute(delete(BackgroundJob))
+    db_session.commit()
+
+    rec = create_user_with_role(
+        db_session,
+        email="inline_fail_rec@example.com",
+        password="StrongPass!123",
+        role_name=RoleName.RECRUITER,
+    )
+    csrf = _login(client, rec.email, "StrongPass!123")
+
+    def _boom(*_args, **_kwargs):
+        raise StorageError("disk full")
+
+    monkeypatch.setattr(LocalPrivateStorage, "save_from_temp", _boom)
+    res = client.post(
+        "/api/v1/workspace/exports",
+        json={"export_format": "csv", "include_sensitive": False, "run_immediately": True},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert res.status_code == 500
+    jobs = db_session.query(BackgroundJob).all()
+    assert len(jobs) == 1
+    assert jobs[0].status == "DEAD_LETTER"
+    assert jobs[0].attempts == 1
+    assert jobs[0].locked_by is None
+    assert "Failed to persist export file to private storage" in (jobs[0].last_error or "")

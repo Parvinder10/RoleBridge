@@ -51,7 +51,16 @@ export default function JobDetailPage() {
   }, [jobId, router]);
 
   useEffect(() => {
-    loadData();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) {
+        return loadData();
+      }
+      return undefined;
+    });
+    return () => {
+      active = false;
+    };
   }, [loadData]);
 
   const canManage =

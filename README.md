@@ -25,14 +25,14 @@ RoleBridge is structured as a modular monolith with stateless HTTP/worker proces
 
 ```mermaid
 flowchart TB
-    FE["Next.js 15 Frontend (Vercel / Docker)"] -->|"HTTPS + Cookie Session + X-CSRF-Token"| API["FastAPI Backend (Render / Docker)"]
+    FE["Next.js 16 Frontend (Vercel / Docker)"] -->|"HTTPS + Cookie Session + X-CSRF-Token"| API["FastAPI Backend (Render / Docker)"]
     API --> PG["PostgreSQL 16 + pgvector (Supabase / Local)"]
     API --> STOR["Private Storage (Supabase Storage / Local Volume)"]
     WRK["Background Worker (Render / Docker)"] --> PG
     WRK --> STOR
 ```
 
-- **Frontend:** Next.js 15, React 19, TypeScript (`frontend/`).
+- **Frontend:** Next.js 16, React 19, TypeScript (`frontend/`).
 - **Backend API & Worker:** Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2.x, Alembic (`backend/`).
 - **Database:** PostgreSQL 16 with `pgvector` extension (`VECTOR(384)` HNSW index and PostgreSQL `tsvector` GIN full-text index).
 - **Authentication & Security:** Argon2id password hashing, server-side sessions (`HttpOnly` cookies), `X-CSRF-Token` validation, strict server-authoritative single-organization scope (`ORGANIZATION_TENANT_KEY`, rejecting cross-tenant `X-Tenant-Key` switching), production OpenAPI/Swagger gating (`EXPOSE_API_DOCS_IN_PRODUCTION=false`), browser `Content-Security-Policy` headers, CSV/XLSX formula-injection neutralization across workspace and rejection-report exports, trusted host enforcement, SSRF URL validation, per-IP sliding-window rate limiting, login brute-force backoff, and append-only `audit_events`.
@@ -66,7 +66,7 @@ Detailed technical references:
 
 | Component | Technology |
 |---|---|
-| Frontend | Next.js 15, React 19, TypeScript |
+| Frontend | Next.js 16, React 19, TypeScript |
 | Backend & Worker | Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2.x |
 | Database & Search | PostgreSQL 16 (`pgvector`), Alembic, GIN FTS, HNSW |
 | Security | Argon2id (`argon2-cffi`), CSRF tokens, TrustedHost, Rate Limiting |
@@ -78,7 +78,7 @@ Detailed technical references:
 ## 5. Local Setup
 
 ### Prerequisites
-- Docker and Docker Compose (recommended), or Python 3.12+ and Node.js 20+.
+- Docker and Docker Compose (recommended), or Python 3.12+ and Node.js 20.9+ (Node.js 22 recommended).
 
 ### Quick Start with Docker Compose
 1. Create a local environment file from the template:
@@ -138,7 +138,7 @@ npm run test:e2e
 
 - **Background Processing & Worker Requirement:** `background_jobs` provides PostgreSQL `FOR UPDATE SKIP LOCKED` leasing, crash recovery, retries, and dead-letter handling when a worker runs (`python -m app.modules.background_jobs.worker`, or `--once` for scheduled batch drains). Because the current Render Free deployment runs only `rolebridge-api` without a paid worker service, async operations (`POST /api/v1/resumes/{id}/extract-async`, `POST /api/v1/imports/{id}/execute` with `run_immediately=false`, `POST /api/v1/workspace/exports` with `run_immediately=false`, `POST /api/v1/workflows/{id}/run?async_mode=true`, `talent_graph.sync_full`, `search.reindex_candidate`, `lifecycle.cleanup_expired_sessions`, and failed `storage.delete_blob` retries) stay `PENDING` until a worker runs. Interactive workflows use safe synchronous execution paths (`POST /api/v1/resumes/{id}/extract` + `/profile/extract`, `run_immediately=true`, `async_mode=false`, and `POST /api/v1/talent-graph/sync`). See [Deployment & Operations Runbook](docs/DEPLOYMENT_RUNBOOK.md) for Render Starter and external container worker options.
 - **Rate Limiting & Single-Instance Deployment:** `SlidingWindowRateLimiter` and `LoginBackoffTracker` use thread-safe in-memory sliding windows bounded to 10,000 keys rather than an external Redis cluster (keeping zero Redis dependencies across local and free-tier cloud environments). On single-instance hosts (`WEB_CONCURRENCY=1`), client IPs resolve through `TRUSTED_PROXY_IPS` CIDRs; horizontal multi-replica scaling requires enforcing rate limits at the reverse proxy/WAF layer.
-- **Render Free-Tier Cold Starts & Manual Migrations:** Inactive Render Free instances spin down after ~15 minutes of inactivity and take ~50 seconds to wake on the next request. Render `Pre-Deploy Command` is also unavailable on the Free plan, so Alembic migrations must run manually against PostgreSQL before releasing schema-dependent API changes.
+- **Render Free-Tier Cold Starts, Auto-Deploy & Manual Migrations:** Inactive Render Free instances spin down after ~15 minutes of inactivity and take ~50 seconds to wake on the next request. Render `Pre-Deploy Command` is also unavailable on the Free plan, so Alembic migrations must run manually against PostgreSQL before releasing schema-dependent API changes. In addition, the GitHub repository currently has Vercel installed as a GitHub App (`github.com/Parvinder10/RoleBridge/settings/installations`) but no Render GitHub App or repository webhook (`github.com/Parvinder10/RoleBridge/settings/hooks`), so pushes to `main` automatically trigger GitHub Actions and Vercel while Render `rolebridge-api` requires a manual dashboard deploy (or installing/authorizing the Render GitHub App for `Parvinder10/RoleBridge`).
 - **Supabase Free-Plan Backup Coverage:** Live verification confirmed that `rolebridge-prod` runs on Supabase Free Plan, which does **not** include daily automated backups or Point-in-Time Recovery (PITR). Pre-release `pg_dump` snapshots and staging `pg_restore` verification procedures are documented in [Deployment & Operations Runbook](docs/DEPLOYMENT_RUNBOOK.md); Pro Plan is required for automated managed backups.
 - **O\*NET Database v29.0:** Sample taxonomy records (`backend/data/onet_v29_sample.tsv`) are distributed under CC BY 4.0 ([NOTICE.md](NOTICE.md)). Automated benchmarks use synthetic fixtures rather than production hiring outcomes.
 - **Document & Voice Processing:** OCR for image-only PDFs, GPU `faster-whisper` STT inference, and production ClamAV malware scanning are not bundled in the base runtime; structural validation and deterministic local baselines operate safely out of the box.

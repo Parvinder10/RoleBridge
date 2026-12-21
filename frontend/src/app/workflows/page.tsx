@@ -53,8 +53,8 @@ export default function WorkflowsPage() {
       setUser(me);
       const publishedJobs = jobList.filter((j) => j.published_version !== null);
       setJobs(publishedJobs);
-      if (publishedJobs.length > 0 && !selectedJobId) {
-        setSelectedJobId(publishedJobs[0].id);
+      if (publishedJobs.length > 0) {
+        setSelectedJobId((prev) => prev || publishedJobs[0].id);
       }
       setWorkflows(wfList);
       setMcpStatus(mcp);
@@ -67,10 +67,19 @@ export default function WorkflowsPage() {
     } finally {
       setLoading(false);
     }
-  }, [router, selectedJobId]);
+  }, [router]);
 
   useEffect(() => {
-    loadAll();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) {
+        return loadAll();
+      }
+      return undefined;
+    });
+    return () => {
+      active = false;
+    };
   }, [loadAll]);
 
   async function loadDetail(wfId: string) {

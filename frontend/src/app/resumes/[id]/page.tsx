@@ -58,7 +58,16 @@ export default function ResumeReviewPage() {
   }, [resumeId, router]);
 
   useEffect(() => {
-    loadData();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) {
+        return loadData();
+      }
+      return undefined;
+    });
+    return () => {
+      active = false;
+    };
   }, [loadData]);
 
   async function handleExtract(force = false) {

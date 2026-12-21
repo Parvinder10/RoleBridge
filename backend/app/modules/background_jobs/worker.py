@@ -133,7 +133,7 @@ def dispatch_job(
         sync_full_talent_graph(
             db,
             limit_records=int(payload.get("limit_records") or 5000),
-            tenant_key=get_settings().organization_tenant_key,
+            tenant_key=str(payload.get("tenant_key") or get_settings().organization_tenant_key),
         )
     elif job_type == "workflow.advance":
         from app.modules.workflows.orchestrator import advance_workflow

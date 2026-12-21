@@ -3,7 +3,7 @@ import io
 import json
 import tempfile
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -864,7 +864,18 @@ def queue_export(
         job_type="data.export_execute",
         idempotency_key=f"data_export:{exp.id}",
         payload={"export_id": str(exp.id)},
+        max_attempts=1 if payload.run_immediately else 3,
     )
+    owned_inline_lease = False
+    if payload.run_immediately and job.status == "PENDING":
+        now_inline = datetime.now(UTC)
+        job.status = "RUNNING"
+        job.attempts += 1
+        job.locked_by = "inline-exec"
+        job.started_at = job.started_at or now_inline
+        job.lease_expires_at = now_inline + timedelta(seconds=get_settings().worker_lease_seconds)
+        owned_inline_lease = True
+
     exp.background_job_id = job.id
     record_audit_event(
         db,
@@ -878,13 +889,20 @@ def queue_export(
     db.commit()
 
     if payload.run_immediately:
-        from app.modules.background_jobs.service import mark_job_succeeded
+        from app.modules.background_jobs.service import mark_job_failed, mark_job_succeeded
 
-        res = execute_export_job(db, export_id=exp.id, storage=storage)
-        job_row = db.get(type(job), job.id)
-        if job_row and job_row.status == "PENDING":
-            job_row.locked_by = "inline-exec"
-            db.flush()
+        try:
+            res = execute_export_job(db, export_id=exp.id, storage=storage)
+        except Exception as exc:
+            if owned_inline_lease:
+                mark_job_failed(
+                    db,
+                    job_id=job.id,
+                    worker_id="inline-exec",
+                    error_message=f"{type(exc).__name__}: {exc}",
+                )
+            raise
+        if owned_inline_lease:
             mark_job_succeeded(db, job_id=job.id, worker_id="inline-exec")
         return res
 

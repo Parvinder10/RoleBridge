@@ -395,4 +395,155 @@ test.describe("RoleBridge E2E", () => {
     await page.getByRole("button", { name: "Submit Feedback" }).click();
     await expect(page.getByText(/Submitted human feedback \(PENDING_REVIEW\)/i)).toBeVisible();
   });
+
+  test("staging session persistence, logout invalidation, cross-tenant rejection, and RBAC route boundaries", async ({
+    page,
+  }) => {
+    const apiBase = process.env.E2E_API_BASE_URL || "http://localhost:8000/api/v1";
+
+    await page.goto("/login");
+    await page.getByLabel("Email").fill(RECRUITER_EMAIL);
+    await page.getByLabel("Password").fill(RECRUITER_PASSWORD);
+    await page.getByRole("button", { name: /Sign in/i }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    // Reloading authenticated route preserves session cookie cleanly
+    await page.goto("/jobs");
+    await page.reload();
+    await expect(page).toHaveURL(/\/jobs$/);
+    await expect(page.getByRole("button", { name: /Sign out/i })).toBeVisible();
+
+    // Cross-tenant header must be rejected on protected API endpoints
+    const crossTenantRes = await page.context().request.get(`${apiBase}/jobs`, {
+      headers: { "X-Tenant-Key": "foreign_tenant" },
+    });
+    expect(crossTenantRes.status()).toBe(403);
+    const crossBody = await crossTenantRes.json();
+    expect(crossBody.error.code).toBe("CROSS_TENANT_ACCESS_DENIED");
+
+    // Sign out clears session cookie and invalidates protected routes
+    await page.getByRole("button", { name: /Sign out/i }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    const unauthMe = await page.context().request.get(`${apiBase}/auth/me`);
+    expect(unauthMe.status()).toBe(401);
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/login$/);
+
+    // Register fresh candidate and verify RBAC restrictions on staff pages
+    const email = `cand-rbac-${Date.now()}@example.com`;
+    await page.goto("/register");
+    await page.getByLabel("Full Name").fill("RBAC Boundary Candidate");
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel(/Password/i).fill("CandidatePass123!");
+    await page.getByRole("button", { name: /Register/i }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    await page.goto("/evaluations");
+    await expect(
+      page.getByText(/Access restricted to Recruiter, Reviewer, and Admin roles/i)
+    ).toBeVisible();
+
+    await page.goto("/data-workspace");
+    await expect(page.getByRole("alert")).toBeVisible();
+
+    await page.goto("/talent-graph");
+    await expect(page.getByRole("alert")).toBeVisible();
+  });
+
+  test("background worker drains queued async workspace export and enforces download permissions", async ({
+    page,
+    browser,
+  }) => {
+    const apiBase = process.env.E2E_API_BASE_URL || "http://localhost:8000/api/v1";
+
+    await page.goto("/login");
+    await page.getByLabel("Email").fill(RECRUITER_EMAIL);
+    await page.getByLabel("Password").fill(RECRUITER_PASSWORD);
+    await page.getByRole("button", { name: /Sign in/i }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    // Read CSRF token from session endpoint and ensure at least one workspace record exists
+    const meRes = await page.context().request.get(`${apiBase}/auth/me`);
+    expect(meRes.status()).toBe(200);
+    const meJson = await meRes.json();
+    const csrf = meJson.csrf_token as string;
+
+    await page.context().request.post(`${apiBase}/workspace/records`, {
+      headers: { "X-CSRF-Token": csrf },
+      data: {
+        external_key: `ASYNC-EXP-${Date.now()}`,
+        full_name: "Async Worker Export Candidate",
+        current_title: "Backend Engineer",
+        skills: ["Python", "PostgreSQL"],
+      },
+    });
+
+    // Queue async export with run_immediately=false so live rolebridge-worker processes it
+    const expCreate = await page.context().request.post(`${apiBase}/workspace/exports`, {
+      headers: { "X-CSRF-Token": csrf },
+      data: {
+        export_format: "csv",
+        include_sensitive: false,
+        run_immediately: false,
+      },
+    });
+    expect(expCreate.status()).toBe(202);
+    const expJson = await expCreate.json();
+    expect(expJson.status).toBe("QUEUED");
+    const exportId = expJson.id as string;
+
+    await expect
+      .poll(
+        async () => {
+          const listRes = await page.context().request.get(`${apiBase}/workspace/exports`);
+          if (listRes.status() !== 200) return "ERROR";
+          const items = (await listRes.json()) as Array<{ id: string; status: string }>;
+          return items.find((it) => it.id === exportId)?.status || "MISSING";
+        },
+        { timeout: 15000, intervals: [500, 1000] }
+      )
+      .toBe("COMPLETED");
+
+    const dlRes = await page.context().request.get(
+      `${apiBase}/workspace/exports/${exportId}/download`
+    );
+    expect(dlRes.status()).toBe(200);
+    expect(dlRes.headers()["content-type"]).toContain("text/csv");
+    const csvText = await dlRes.text();
+    expect(csvText).toContain("external_key");
+    expect(csvText).toContain("Async Worker Export Candidate");
+
+    // Non-owner candidate in isolated context must be denied (403)
+    const candCtx = await browser.newContext();
+    const candPage = await candCtx.newPage();
+    try {
+      await candPage.goto("/register");
+      await candPage.getByLabel("Full Name").fill("Unauthorized Export Downloader");
+      await candPage.getByLabel("Email").fill(`cand-exp-${Date.now()}@example.com`);
+      await candPage.getByLabel(/Password/i).fill("CandidatePass123!");
+      await candPage.getByRole("button", { name: /Register/i }).click();
+      await expect(candPage).toHaveURL(/\/$/);
+
+      const deniedDl = await candCtx.request.get(
+        `${apiBase}/workspace/exports/${exportId}/download`
+      );
+      expect(deniedDl.status()).toBe(403);
+    } finally {
+      await candCtx.close();
+    }
+  });
+
+  test("login and registration pages honor /auth/demo-config flag cleanly", async ({ page }) => {
+    const apiBase = process.env.E2E_API_BASE_URL || "http://localhost:8000/api/v1";
+    const cfgRes = await page.request.get(`${apiBase}/auth/demo-config`);
+    expect(cfgRes.status()).toBe(200);
+    const cfg = (await cfgRes.json()) as { demo_login_enabled: boolean };
+
+    await page.goto("/login");
+    if (cfg.demo_login_enabled) {
+      await expect(page.getByText(/Instant Demo Login/i)).toBeVisible();
+    } else {
+      await expect(page.getByText(/Instant Demo Login/i)).toHaveCount(0);
+    }
+  });
 });

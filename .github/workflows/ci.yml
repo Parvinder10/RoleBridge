@@ -83,8 +83,14 @@ jobs:
       - name: Verify PostgreSQL 16 backup and restore integrity
         working-directory: backend
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client-16 || sudo apt-get install -y -qq postgresql-client
+          mkdir -p /tmp/rb_backups
+          chmod 777 /tmp/rb_backups
+          docker pull -q pgvector/pgvector:pg16
+          for cmd in pg_dump pg_restore psql; do
+            printf '#!/usr/bin/env bash\nexec docker run --rm --network host -e PGPASSWORD="${PGPASSWORD:-}" -v /tmp:/tmp pgvector/pgvector:pg16 %s "$@"\n' "$cmd" | sudo tee "/usr/local/bin/$cmd" >/dev/null
+            sudo chmod +x "/usr/local/bin/$cmd"
+          done
+          pg_dump --version
           python -m scripts.import_onet --input data/onet_v29_sample.tsv
           python -m scripts.db_backup backup --output-dir /tmp/rb_backups --retain-count 3
           LATEST_DUMP=$(ls -1t /tmp/rb_backups/rolebridge_*.dump | head -n 1)
@@ -93,7 +99,7 @@ jobs:
           PGPASSWORD=test_password psql -h localhost -U rolebridge -d rolebridge_restore_verify -c "CREATE EXTENSION IF NOT EXISTS vector;"
           python -m scripts.db_backup restore-verify --backup-file "$LATEST_DUMP" --target-url postgresql+psycopg://rolebridge:test_password@localhost:5432/rolebridge_restore_verify
           PGPASSWORD=test_password psql -h localhost -U rolebridge -d postgres -c "DROP DATABASE IF EXISTS rolebridge_restore_verify;"
-          rm -rf /tmp/rb_backups
+          sudo rm -rf /tmp/rb_backups
           alembic downgrade base
           alembic upgrade head
       - name: Run pytest (including PostgreSQL 16 triggers & pgvector)

@@ -67,7 +67,7 @@ export default function HomePage() {
                   Candidate Search
                 </Link>
                 <Link href="/data-workspace" className="btn btn-secondary">
-                  CSV Import & Data Workspace
+                  CSV Bulk Import
                 </Link>
               </>
             )}

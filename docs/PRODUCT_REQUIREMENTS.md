@@ -26,7 +26,7 @@ RoleBridge helps recruiters and hiring managers process large applicant pools wi
 |---|---|---|
 | `candidate` | Upload resumes, review/correct extracted profile & skills, grant/revoke voice consent, complete structured voice assessment, review/correct transcripts. | Own profile, own resumes, own consent records, own interview sessions/transcripts, own application status. Cannot view internal recruiter notes, ranking scores, or other candidates. |
 | `recruiter` | Create/version jobs & eligibility rules, trigger candidate retrieval/ranking, review evidence, record overrides/decisions, view fairness/evaluation dashboards (aggregated). | Assigned/org jobs, applicants to those jobs, extracted profiles, evidence, eligibility & ranking explanations, voice rubric assessments. Cannot alter system-wide audit logs. |
-| `hiring_manager` | Review shortlisted candidates, inspect evidence and voice assessments, submit structured feedback/decisions. | Assigned jobs and shortlisted/submitted candidates for those jobs. |
+| `REVIEWER` | Review shortlisted candidates, inspect evidence and voice assessments, submit structured feedback/decisions. | Assigned jobs and shortlisted/submitted candidates for those jobs. |
 | `admin` | Manage users/roles, configure skill taxonomy, inspect audit logs, run evaluation suites, manage retention/deletion jobs. | System configuration, audit logs, anonymized evaluation datasets. |
 
 ---

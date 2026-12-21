@@ -100,9 +100,6 @@ Common codes: `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `FORBIDDEN` (403),
   - *Request:* `{ "expected_review_version": 1, "action": "APPROVED|HOLD|OVERRIDDEN", "new_decision": "...", "reason_code": "str", "rationale": "str (>=10 chars)" }`
   - *Errors:* `409 REVIEW_CONFLICT` on stale `expected_review_version`, `409 INVALID_REVIEW_TRANSITION`, `422 OVERRIDE_MUST_DIFFER`.
 
-### 2.5 Hybrid Retrieval & Ranking (`/api/v1/retrieval`)
-- **`POST /jobs/{job_version_id}/retrieve`** *(Role: `recruiter`, `hiring_manager`)*
-  - *Request:*
 ### 2.5 Candidate Search & Evidence-Backed Ranking (`/api/v1/search`)
 - **`POST /api/v1/search/candidates`** *(Role: `RECRUITER`, `REVIEWER`, `ADMIN`; `CANDIDATE` receives `403 FORBIDDEN`)*
   - *Request:*
@@ -144,13 +141,14 @@ Common codes: `VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `FORBIDDEN` (403),
 - **`DELETE /voice/sessions/{session_id}`** *(Role: `candidate`, `admin`)*
   - *Response (200):* `{ "session_id": "uuid", "status": "deleted", "audit_event_id": "uuid" }`
 
-### 2.7 Human Review, Audit & Job Queue (`/api/v1/reviews`, `/api/v1/audit`, `/api/v1/admin/jobs`)
-- **`POST /reviews`** *(Role: `recruiter`, `hiring_manager`)*
-  - *Request:* `{ "candidate_id": "uuid", "job_version_id": "uuid", "target_type": "eligibility_override|ranking_adjustment|voice_review|final_shortlist", "target_id": "uuid", "new_decision": "ELIGIBLE|REVIEWED|...", "reason_code": "VERIFIED_PORTFOLIO", "rationale": "Verified 4 years Python via GitHub & candidate clarification." }`
-  - *Response (201):* `{ "review_id": "uuid", "audit_event_id": "uuid" }`
-  - *Errors:* `400 VALIDATION_ERROR` if `rationale` is empty.
-- **`GET /audit/events`** *(Role: `admin`, `recruiter` scoped to own jobs)*
-  - *Query:* `entity_type`, `entity_id`, `limit`, `cursor`
-  - *Response (200):* Paginated immutable audit records.
-- **`GET /admin/jobs/{background_job_id}`** *(Role: `admin`, `recruiter` for own uploads)*
-  - *Response (200):* `{ "id": "uuid", "job_type": "str", "status": "queued|running|succeeded|failed|dead_letter", "attempts": 1, "max_attempts": 3, "locked_by": "worker-1", "lease_expires_at": "iso8601", "last_error": "str|null" }`
+### 2.7 Audit, Background Queue, & Health Operations (`/api/v1/audit`, `/api/v1/background-jobs`, `/api/v1/health`)
+- **`POST /assessments/{assessment_id}/review`** *(Role: `RECRUITER`, `REVIEWER`, `ADMIN`; requires `X-CSRF-Token`)*
+  - *Request:* `{ "expected_review_version": 1, "action": "APPROVED|HOLD|OVERRIDDEN", "new_decision": "ELIGIBLE|NOT_ELIGIBLE|INSUFFICIENT_EVIDENCE", "reason_code": "VERIFIED_PORTFOLIO", "rationale": "Verified 4 years Python via portfolio and clarification." }`
+  - *Response (200):* Updated `CandidateAssessmentOut` with appended `assessment_reviews` record and audit event.
+- **`GET /audit/events`** *(Role: `ADMIN`, `RECRUITER`, `REVIEWER`)*
+  - *Query:* `entity_type`, `entity_id`, `limit`
+  - *Response (200):* Paginated immutable `AuditEventOut` records.
+- **`GET /background-jobs`**, **`POST /background-jobs/{job_id}/retry`**, & **`POST /background-jobs/drain`** *(Role: `ADMIN`)*
+  - List queued/dead-letter jobs alongside `stale_pending_count`, retry `DEAD_LETTER` jobs, or drain runnable `PENDING` jobs when no worker daemon is active.
+- **`GET /health/live`**, **`GET /health/ready`**, & **`GET /health/metrics`**
+  - Process liveness (`live`), DB readiness (`ready`), and `ADMIN`/`RECRUITER`-restricted operational metrics (`api`, `worker_jobs`, `stale_pending_count`, `worker_inline_fallback_enabled`).

@@ -28,6 +28,6 @@ flowchart LR
    - Universal dataset ingestion (up to 100,000 rows), paginated spreadsheet editing workspace, Talent Graph matching, versioned data contracts, lineage events, and signed webhooks.
    - Resumable agentic workflows with human approvals, audited MCP tool execution, MLOps evaluation suites, provider fallback routing, and feedback curation.
 
-4. **Remaining Production Integrations (Pre-Deployment / Future Work)**
-   - Provision customer Supabase PostgreSQL + `pgvector`, private Supabase Storage bucket, Render web/worker services, and Vercel project variables via [Deployment Runbook](DEPLOYMENT_RUNBOOK.md).
-   - Enable optional external LLM, OCR, malware-scanning, or edge rate-limiting infrastructure when customer credentials and traffic profiles require them.
+4. **Deployed Topology & Optional Commercial Extensions**
+   - Current sandbox deployment runs on Vercel (frontend), Render Free single-instance API (`rolebridge-api`), and Supabase Free PostgreSQL + `pgvector` + private storage ([Deployment Runbook](DEPLOYMENT_RUNBOOK.md)).
+   - Optional upgrades for commercial multi-tenant production: dedicated `rolebridge-worker` service (Render Starter+), Supabase Pro automated daily backups/PITR, external GPU STT / OCR / ClamAV / LLM provider APIs, and reverse-proxy WAF rate limiting.

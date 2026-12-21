@@ -6,11 +6,11 @@
 
 ## 1. Authentication, RBAC & Data Boundaries
 
-- **Authentication:** Short-lived JWT access tokens (60 min) signed with HS256/RS256 + `argon2id` password hashing. Secrets loaded from environment variables / `.env` (never committed).
-- **RBAC Enforcement (Simple Initial RBAC):** FastAPI dependency `require_role(...)` + resource ownership checks over 4 fixed roles (`candidate`, `recruiter`, `hiring_manager`, `admin`). Authentication identities (`users`) are kept strictly separate from `candidates`/`candidate_profiles` so login credentials and RBAC state never mix with recruitment profile data:
-  - `candidate`: Can read/write only rows where `candidate.user_id == current_user.id`. Cannot read `ranking_results`, `recruiter_reviews`, or other candidates.
-  - `recruiter` / `hiring_manager`: Can access jobs and applicants for jobs they are assigned to. Cannot modify `audit_events`.
-  - `admin`: System config, taxonomy, audit logs, evaluation runs.
+- **Authentication:** `Argon2id` password hashing (`argon2-cffi`) issuing server-side sessions tracked in `user_sessions` via `HttpOnly` `rb_session` cookies paired with `rb_csrf` / `X-CSRF-Token` validation on mutations. Secrets are loaded from environment variables (never committed).
+- **RBAC Enforcement:** FastAPI dependency `require_roles(...)` + resource ownership checks across 4 roles (`CANDIDATE`, `RECRUITER`, `REVIEWER`, `ADMIN`). Authentication identities (`users`) remain strictly separated from recruitment profiles (`candidates`, `candidate_skills`, `candidate_profile_entries`, `profile_extractions`):
+  - `CANDIDATE`: Accesses only own `candidates`, `resumes`, `candidate_assessments` (`CandidateAssessmentPublicOut`), and consent/voice records; denied search, metrics, and admin routes (`403`).
+  - `RECRUITER` / `REVIEWER`: Manages jobs, candidate searches, Talent Graph, Data Workspace, evaluations, and assessment reviews (`APPROVED`, `HOLD`, `OVERRIDDEN`); cannot alter `audit_events` or access `/background-jobs` admin controls.
+  - `ADMIN`: Manages role assignments, background queue retries/drain (`/api/v1/background-jobs`), and system configuration.
 - **Protected Attribute Isolation:** Candidate demographic/protected fields (if collected for voluntary EEO/audit) live in `candidates.protected_attributes_isolated` and are **never** joined into `candidate_profiles`, `search_tsv`, `profile_embedding`, or `eligibility_rules`.
 
 ---
@@ -36,19 +36,19 @@ Resumes and transcripts are **untrusted user data** and may contain adversarial 
 
 ## 3. Reliability, Transactions & Operations
 
-- **Rate Limiting & Login Backoff:** [rate_limit.py](backend/app/core/rate_limit.py) enforces per-IP sliding-window limits on `/api/v1/auth/*`, `POST /api/v1/resumes`, and `POST /api/v1/search/candidates` (returning `429` with `Retry-After`) and bounded temporary backoff (`ACCOUNT_TEMPORARILY_LOCKED`) on repeated failed logins. *Limitation:* the built-in limiter is single-process in-memory; multi-worker or multi-instance deployments must enforce rate limiting at the reverse proxy/edge.
-- **Trusted Proxy & Security Headers:** [main.py](backend/app/main.py) sets `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, and `Strict-Transport-Security` (when `COOKIE_SECURE=true`). `X-Forwarded-For` is ignored unless the direct peer IP is in `TRUSTED_PROXY_IPS`.
-- **Error Handling & Safe Logging:** [errors.py](backend/app/core/errors.py) catches unhandled exceptions and returns structured `500 INTERNAL_ERROR` JSON with `request_id` without leaking stack traces. `rolebridge.access` logs method, path, status, latency, client IP, and `request_id` without request bodies, passwords, or tokens.
-- **Database Pool, Timeouts & Container Hardening:** [database.py](backend/app/core/database.py) configures SQLAlchemy pool limits and PostgreSQL `statement_timeout`. `backend/Dockerfile` and `frontend/Dockerfile` run as non-root users (`appuser`, `nextjs`) with graceful shutdown (`--timeout-graceful-shutdown 30`), and `docker-compose.yml` separates `alembic upgrade head` into a dedicated `migrate` service before `api` starts.
+- **Rate Limiting & Login Backoff:** [rate_limit.py](../backend/app/core/rate_limit.py) enforces per-IP sliding-window limits on `/api/v1/auth/*`, `POST /api/v1/resumes`, and `POST /api/v1/search/candidates` (returning `429` with `Retry-After`) and bounded temporary backoff (`ACCOUNT_TEMPORARILY_LOCKED`) on repeated failed logins. *Limitation:* the built-in limiter is single-process in-memory; multi-worker or multi-instance deployments must enforce rate limiting at the reverse proxy/edge.
+- **Trusted Proxy & Security Headers:** [main.py](../backend/app/main.py) sets `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, and `Strict-Transport-Security` (when `COOKIE_SECURE=true`). `X-Forwarded-For` is ignored unless the direct peer IP is in `TRUSTED_PROXY_IPS`.
+- **Error Handling & Safe Logging:** [errors.py](../backend/app/core/errors.py) catches unhandled exceptions and returns structured `500 INTERNAL_ERROR` JSON with `request_id` without leaking stack traces. `rolebridge.access` logs method, path, status, latency, client IP, and `request_id` without request bodies, passwords, or tokens.
+- **Database Pool, Timeouts & Container Hardening:** [database.py](../backend/app/core/database.py) configures SQLAlchemy pool limits and PostgreSQL `statement_timeout`. `backend/Dockerfile` and `frontend/Dockerfile` run as non-root users (`appuser`, `nextjs`) with graceful shutdown (`--timeout-graceful-shutdown 30`), and `docker-compose.yml` separates `alembic upgrade head` into a dedicated `migrate` service before `api` starts.
 - **Database Transactions & Idempotency:**
   - Upload + `background_jobs` enqueue happen in a single ACID transaction.
   - `POST /resumes` and `POST /reviews` support `Idempotency-Key` headers stored in `background_jobs.idempotency_key` / `resumes(candidate_id, sha256_hash)`.
 - **PostgreSQL Job Queue, Leases & Failure Recovery:**
   - Workers claim jobs with `SELECT ... FOR UPDATE SKIP LOCKED`, setting `locked_by` and `lease_expires_at` (e.g., 120s).
   - **Crash Recovery:** If a worker crashes, expired leases (`lease_expires_at < now()` while `status = 'running'`) are automatically reclaimed by healthy workers.
-  - **Retries & Dead-Letter Handling:** Transient AI/IO errors retry up to `max_attempts = 3` with exponential backoff (`run_after`), then move to `dead_letter` with full `last_error` observability via `/api/v1/admin/jobs/{id}`.
+  - **Retries & Dead-Letter Handling:** Transient AI/IO errors retry up to `max_attempts` with exponential backoff (`run_after`), then move to `DEAD_LETTER` with full `last_error` observability and manual retry/drain via `/api/v1/background-jobs`, `/api/v1/background-jobs/{job_id}/retry`, and `/api/v1/background-jobs/drain` (`ADMIN`).
 - **API Versioning:** URI prefix `/api/v1/...`. Breaking changes require `/api/v2`.
-- **Backup & Recovery:** Daily `pg_dump` (encrypted, 14-day retention) + volume snapshots of object storage, with restore drills prior to production deployment.
+- **Backup & Recovery:** Logical compressed `pg_dump` backups with SHA-256 verification, retention pruning, secret-redacted manifests, and non-destructive `restore-verify` via `backend/scripts/db_backup.py`. (Note: Supabase Free hosting does not run automated daily backups; off-host operator snapshots or Supabase Pro upgrade are required for scheduled backups.)
 
 ---
 

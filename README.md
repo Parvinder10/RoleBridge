@@ -1,148 +1,167 @@
 # RoleBridge
 ### Evidence-Based Recruitment & Candidate Assessment Platform
 
-RoleBridge is a recruitment platform designed to make candidate evaluation structured, evidence-based, traceable, and accountable. It combines recruitment workflow governance, validated candidate document ingestion, occupational skill taxonomy, hybrid candidate retrieval, explainable eligibility evaluation, human-in-the-loop review, and operational MLOps telemetry without allowing opaque AI scores to make autonomous hiring decisions.
+RoleBridge is a full-stack recruitment and candidate evaluation platform built to help hiring teams evaluate applicant pools without turning missing resume details into automatic rejection or letting opaque AI scores make hiring decisions. Every skill claim, structured profile field, search rank, eligibility decision, credential check, and voice rubric assessment traces back to explicit document or transcript evidence, with mandatory human approval for consequential decisions.
+
+---
 
 ## Live Deployment
 
 - **Web Application (Vercel):** [https://rolebridge-orcin.vercel.app](https://rolebridge-orcin.vercel.app)
 - **Backend API Readiness (Render):** [https://rolebridge-api.onrender.com/api/v1/health/ready](https://rolebridge-api.onrender.com/api/v1/health/ready)
-- **Interactive API Docs (Swagger/OpenAPI):** Disabled by default in production (`EXPOSE_API_DOCS_IN_PRODUCTION=false`); available locally at `http://localhost:8000/api/v1/docs` in development.
+- **Deployed Commit:** [`4e6034fe7b5603591526ec4a45593d5a57ebed87`](https://github.com/Parvinder10/RoleBridge/commit/4e6034fe7b5603591526ec4a45593d5a57ebed87) (`main`)
+- **OpenAPI / Swagger UI:** Disabled in production (`404` when `EXPOSE_API_DOCS_IN_PRODUCTION=false`); enabled locally at `http://localhost:8000/api/v1/docs`.
 
-> **Live Environment Topology:** The live deployment runs the Next.js frontend on **Vercel** (Root Directory `frontend`), the FastAPI service (`rolebridge-api`) as a single-instance **Render Free Docker Web Service**, and **Supabase Free Plan** for PostgreSQL 16 + `pgvector` and private object storage (`rolebridge-private`). Non-admin **Demo Login** (`Recruiter & Reviewer` or `Candidate`) is disabled by default in production templates (`DEMO_LOGIN_ENABLED=false`, `ALLOW_DEMO_LOGIN_IN_PRODUCTION=false`) and is explicitly opted in on this synthetic sandbox (`DEMO_LOGIN_ENABLED=true`, `ALLOW_DEMO_LOGIN_IN_PRODUCTION=true`, never granting `ADMIN`) for `/login` and `/register`. No dedicated Render background worker service is running on the free tier; synchronous API fallbacks handle interactive workflows while async queue jobs require a separate worker process (see [Current Limitations & Constraints](#8-data-sources-operational-constraints--known-limitations)).
-
----
-
-## 1. Product Overview
-
-Hiring teams need to review large applicant pools without treating missing resume fields as proof of ineligibility or delegating consequential hiring decisions to black-box automation. RoleBridge addresses this by separating authentication identities from candidate profiles, grounding extracted profile claims in original document blocks, isolating deterministic eligibility (`ELIGIBLE`, `NOT_ELIGIBLE`, `INSUFFICIENT_EVIDENCE`) from relevance search ranking, and recording auditable review history across every step.
+> **Sandbox Notice:** The live deployment runs on **Vercel** (`rolebridge`), **Render Free** (`rolebridge-api`, single instance, ~15-minute idle sleep / ~50s cold start), and **Supabase Free** (PostgreSQL 16 + `pgvector` and private object storage `rolebridge-private`). Non-admin **Instant Demo Login** (`Recruiter & Reviewer` or `Candidate`) is explicitly opted in on this synthetic sandbox (`DEMO_LOGIN_ENABLED=true`, `ALLOW_DEMO_LOGIN_IN_PRODUCTION=true`) for evaluating `/login` and `/register`. Keep both demo flags **`false`** before handling real applicant PII.
 
 ---
 
-## 2. Architecture
+## 1. Problem & Solution
 
-RoleBridge is structured as a modular monolith with stateless HTTP/worker processes backed by PostgreSQL 16 (`pgvector`) and private document storage:
+| Common Recruitment Platform Failure | RoleBridge Design Control |
+|---|---|
+| Missing dates, omitted tool versions, or unstated qualifications trigger silent auto-rejection. | Deterministic rule engine distinguishes `ELIGIBLE`, `NOT_ELIGIBLE`, and `INSUFFICIENT_EVIDENCE` so missing fields never become automatic rejection. |
+| Opaque match percentages hide why a candidate ranked high or low. | Candidate search separates relevance ranking from hiring eligibility and returns weighted lexical/semantic/rerank breakdowns with direct `evidence_references`. |
+| Adjacent tools (e.g., MySQL vs. PostgreSQL) are silently equated during screening. | Canonical taxonomy (`SkillTaxonomy`), aliases, and `related_skill_ids` keep exact skill matching separate from related-skill context. |
+| Automated parsing overwrites source resumes or silently ignores untrusted-document prompt injections. | Original extracted text blocks remain immutable; human edits write to separate correction tables; eligibility is isolated from untrusted text. |
+
+---
+
+## 2. User Workflows & Key Capabilities
+
+### Candidate Workflow (`/register`, `/resumes`, `/profile`, `/credentials`, `/voice`, `/assessments`)
+1. **Separated Identity & Profile:** Public registration creates a `CANDIDATE` user account (`users`) decoupled from candidate recruitment records (`candidates`).
+2. **Validated Resume Ingestion:** Streaming PDF and DOCX uploads (10 MB limit, up to 5 active files) enforce extension, MIME, header/EOF signatures, ZIP bomb/XXE XML checks, macro blocking, encrypted-file rejection, SHA-256 duplicate checks, and private UUID object storage. Scanned image-only PDFs return explicit `NO_EXTRACTABLE_TEXT` diagnostics (`pypdf`, `python-docx`).
+3. **Immutable Evidence & Profile Corrections:** Extracted blocks preserve PDF page numbers or DOCX document order (`null` pages). Extracted skills, education, work experience, projects, and certifications link to source snippets; candidate corrections append separately without mutating original evidence.
+4. **Consent-Gated Credentials & Voice Assessment:** Credential records (`/credentials`) and voice sessions (`/voice`) enforce explicit timestamped consent (`403` otherwise), candidate transcript review before rubric evaluation over job-related answer content only (no emotion/personality/accent inference), and immediate deletion/purge on consent revocation or resume deletion (`DELETE /resumes/{id}` and `/privacy/anonymize`).
+
+### Recruiter & Reviewer Workflow (`/jobs`, `/search`, `/assessments`, `/data-workspace`, `/talent-graph`, `/workflows`, `/evaluations`)
+1. **Job Lifecycle & Immutable Versioning:** Draft jobs map requirements to O\*NET v29.0 / ESCO v1.2 canonical skills and publish transactionally (`POST /jobs/{id}/versions/{vid}/publish`). PostgreSQL triggers (`trg_job_versions_immutable`, `trg_job_requirements_immutable`) reject `UPDATE`/`DELETE` mutations on published versions (`409`).
+2. **Evidence-Backed Hybrid Search (`/search`):** Combines PostgreSQL weighted FTS (`tsvector` + GIN) and `pgvector` `VECTOR(384)` HNSW cosine similarity (`HashingEmbeddingProvider` baseline) via RRF (`k=60`) and calibrated reranking (`provenance`, exact/preferred skills, experience, qualifications) with lexical fallback.
+3. **Deterministic Assessment & Human Review (`/assessments`):** Evaluates active evidence deterministically (`ELIGIBLE` / `NOT_ELIGIBLE` / `INSUFFICIENT_EVIDENCE`), snapshots evidence at evaluation time (redacted automatically if source resumes are later deleted), and requires optimistic-locked human review (`APPROVED`, `HOLD`, `OVERRIDDEN`).
+4. **100k Universal Ingestion, Data Workspace & Talent Graph (`/data-workspace`, `/talent-graph`):** Streaming upload, validation, and chunked PostgreSQL bulk upserts across `CSV`, `TSV`, `XLSX`, `XLS`, `JSON`, `JSONL/NDJSON`, `PDF`, and `DOCX` (tested up to 100,000 synthetic rows), server-paginated spreadsheet editing, formula-sanitized exports (`=`, `+`, `-`, `@`, `\t`, `\r`, `\n`), and relational role-fit/skill-gap matching.
+5. **Agentic Workflows, MCP & Governance (`/workflows`, `/evaluations`, `/integrations`):** Resumable 8-step recruitment workflows with human approval gates, audited role-gated MCP tool execution (`/api/v1/mcp`), versioned data contracts (`BACKWARD`/`STRICT`), lineage events, SSRF-guarded HTTP connectors, HMAC-SHA256 replay-protected webhooks, reproducible AI eval telemetry, and human-curated feedback (`auto_training_enabled=false`).
+
+---
+
+## 3. Architecture & Technology Stack
 
 ```mermaid
 flowchart TB
     FE["Next.js 16 Frontend (Vercel / Docker)"] -->|"HTTPS + Cookie Session + X-CSRF-Token"| API["FastAPI Backend (Render / Docker)"]
     API --> PG["PostgreSQL 16 + pgvector (Supabase / Local)"]
     API --> STOR["Private Storage (Supabase Storage / Local Volume)"]
-    WRK["Background Worker (Render / Docker)"] --> PG
+    WRK["Background Worker (Docker / CLI --once)"] --> PG
     WRK --> STOR
 ```
 
-- **Frontend:** Next.js 16, React 19, TypeScript (`frontend/`).
-- **Backend API & Worker:** Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2.x, Alembic (`backend/`).
-- **Database:** PostgreSQL 16 with `pgvector` extension (`VECTOR(384)` HNSW index and PostgreSQL `tsvector` GIN full-text index).
-- **Authentication, Security & Dependency Auditing:** Argon2id password hashing, server-side sessions (`HttpOnly` cookies), `X-CSRF-Token` validation, strict server-authoritative single-organization scope (`ORGANIZATION_TENANT_KEY`, rejecting cross-tenant `X-Tenant-Key` switching), production OpenAPI/Swagger gating (`EXPOSE_API_DOCS_IN_PRODUCTION=false`), browser `Content-Security-Policy` headers, CSV/XLSX formula-injection neutralization across workspace and rejection-report exports, trusted host enforcement, SSRF URL validation, per-IP sliding-window rate limiting, login brute-force backoff, repeatable CI `pip-audit` + `npm audit --omit=dev` vulnerability scanning, and append-only `audit_events`. Note: instant Demo Login requires an isolated synthetic database when `ALLOW_DEMO_LOGIN_IN_PRODUCTION=true` and must remain disabled (`false`) on any database holding real applicant PII.
-- **Storage:** Pluggable `StorageBackend` supporting `LocalPrivateStorage` (development) and `SupabasePrivateStorage` (private REST object storage, zero public URLs) across resumes, voice audio, bulk dataset imports, and generated workspace exports.
-
-Detailed technical references:
-- [System Architecture](docs/SYSTEM_ARCHITECTURE.md)
-- [Database Design](docs/DATABASE_DESIGN.md)
-- [API Contracts](docs/API_CONTRACTS.md)
-- [Deployment & Operations Runbook](docs/DEPLOYMENT_RUNBOOK.md)
-
----
-
-## 3. Core Capabilities
-
-- **Authentication, Sessions & RBAC:** Argon2id authentication, server-side session revocation, CSRF protection, and four backend-enforced roles (`ADMIN`, `RECRUITER`, `REVIEWER`, `CANDIDATE`) keeping auth credentials (`users`) separate from recruitment records (`candidates`).
-- **Job Lifecycle & Immutable Versioning:** Draft job editing, O\*NET v29.0 + ESCO v1.2 canonical skill taxonomy mapping (`scripts/import_onet.py`, `scripts/import_esco.py`), authorized NYC Open Data public posting ingestion (`scripts/import_public_jobs.py`), CC BY 4.0 / public-domain attributions in [NOTICE.md](NOTICE.md), transactional publishing, and PostgreSQL immutability triggers (`trg_job_versions_immutable`, `trg_job_requirements_immutable`). Real-world taxonomy & matching experiments are documented in [Real-Data Experiments](docs/REAL_DATA_EXPERIMENTS.md).
-- **Validated Resume Upload, Extraction & Structured Profiles:** Streaming size/extension/signature/macro/XXE checks for PDF and DOCX uploads, opaque UUID private storage, page/block-level text extraction (`pypdf`, `python-docx`), scanned-PDF detection (`NO_EXTRACTABLE_TEXT`), separate candidate correction tracking, PII purge on resume deletion, and evidence-linked profiles.
-- **Hybrid Candidate Search & Evidence-Backed Ranking:** Weighted PostgreSQL full-text search and `pgvector` `VECTOR(384)` cosine similarity (`HashingEmbeddingProvider` baseline) combined with Reciprocal Rank Fusion (`RRF k=60`), traceable `evidence_references`, and safe lexical fallback.
-- **Deterministic Eligibility Assessment & Human Review:** Versioned deterministic rule engine (`ELIGIBLE`, `NOT_ELIGIBLE`, `INSUFFICIENT_EVIDENCE`) where missing evidence yields `INSUFFICIENT_EVIDENCE`, related skills never promote silently to exact matches, historical evidence snapshots redact upon resume deletion, and human decisions (`APPROVED`, `HOLD`, `OVERRIDDEN`) enforce optimistic locking.
-- **Durable Background Queue, Worker Fallback, Privacy Export & Anonymization:** PostgreSQL `FOR UPDATE SKIP LOCKED` job queue (`background_jobs`) with lease-expiry recovery, exponential backoff, active idempotency deduplication, stale-pending observability (`/health/metrics`), configurable `WORKER_INLINE_FALLBACK_ENABLED` for single-service deployments without a dedicated worker, admin-only queue drain (`POST /api/v1/background-jobs/drain`), dead-letter retries, candidate data export (`GET /api/v1/privacy/export`), and account anonymization (`POST /api/v1/privacy/anonymize`).
-- **Consent-Gated Voice Assessment:** Timestamped consent enforcement (`403` without consent), private audio validation/storage with access auditing, candidate transcript corrections, content-only rubric evaluation citing transcript timestamps, and consent-revocation audio deletion.
-- **Universal File Ingestion, 100k Data Workspace & Talent Graph:** Streaming preview/validation/chunked bulk ingestion across `CSV`, `TSV`, `XLSX`, `XLS`, `JSON`, `JSONL/NDJSON`, `PDF`, and `DOCX` up to 100,000 rows, server-paginated inline editing workspace (`/data-workspace`), background exports, and provenance-tagged PostgreSQL `talent_graph` matching (`/talent-graph`).
-- **Credential Verification, Agentic Workflows & MCP Server:** Consent-gated credential verification (`/credentials`), resumable 8-step recruitment workflows with human approval gates (`/workflows`), and an audited, role-restricted MCP tool server (`/api/v1/mcp/*`).
-- **Data Contracts, Lineage & Signed Integrations:** Schema-versioned entity contracts (`BACKWARD`/`STRICT`), ingestion `schema_overrides`, end-to-end `data_lineage_events`, SSRF-guarded `ResilientHttpAdapter` (retry/backoff/pagination using environment-variable secret references), and HMAC-SHA256 inbound webhooks with 300-second replay protection.
-- **AI Evaluation & MLOps Observability:** Reproducible retrieval (`Precision@K`, `Recall@K`, `MRR`, `nDCG`), RAG grounding/guardrail, and agentic/MCP evaluation benchmarks labeled `synthetic` vs `real`, regression checks, timeout/retry fallback routing (`ModelRouter`), PII-free invocation telemetry, and human-curated feedback (`auto_training_enabled=false`, `/evaluations`).
-
----
-
-## 4. Technology Stack
-
-| Component | Technology |
+| Layer | Technologies |
 |---|---|
-| Frontend | Next.js 16, React 19, TypeScript |
-| Backend & Worker | Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2.x |
-| Database & Search | PostgreSQL 16 (`pgvector`), Alembic, GIN FTS, HNSW |
-| Security | Argon2id (`argon2-cffi`), CSRF tokens, TrustedHost, Rate Limiting |
-| Testing & Tooling | `pytest`, `httpx`, `Ruff`, `tsc`, `ESLint`, `Playwright` |
-| Deployment Targets | Docker Compose (dev), Supabase (DB/Storage), Render (API/Worker), Vercel (Web) |
+| **Frontend** | Next.js 16 (`16.5.3` Turbopack), React 19, TypeScript (`tsc --noEmit`), ESLint, Playwright |
+| **Backend & Queue** | Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2.x, Alembic (`0015_ai_eval_mlops`), PostgreSQL `FOR UPDATE SKIP LOCKED` queue (`background_jobs`) |
+| **Database & Retrieval** | PostgreSQL 16, `pgvector` (`VECTOR(384)` HNSW), GIN full-text search (`tsvector`), PL/pgSQL immutability triggers |
+| **Parsing & Storage** | `pypdf`, `python-docx`, `openpyxl`, `xlrd`, pluggable `StorageBackend` (`LocalPrivateStorage` / `SupabasePrivateStorage`) |
+| **Security & Testing** | `argon2-cffi`, `rb_session` + `X-CSRF-Token`, `TrustedHost`, CIDR `TRUSTED_PROXY_IPS`, SSRF URL checks, `pytest`, `Ruff`, `pip-audit`, `npm audit` |
+
+Technical design documents: [System Architecture](docs/SYSTEM_ARCHITECTURE.md) | [Database Design](docs/DATABASE_DESIGN.md) | [API Contracts](docs/API_CONTRACTS.md) | [Security & Responsible AI](docs/SECURITY_AND_RESPONSIBLE_AI.md)
 
 ---
 
-## 5. Local Setup
+## 4. Real-World Dataset Experiments & Synthetic Evaluations
 
-### Prerequisites
-- Docker and Docker Compose (recommended), or Python 3.12+ and Node.js 20.9+ (Node.js 22 recommended).
+> **Verification Boundary:** Public dataset ingestion experiments, isolated synthetic retrieval/assessment evals, automated CI tests, and live production checks measure different properties and are reported separately below. No production hiring outcome claims are made.
 
-### Quick Start with Docker Compose
-1. Create a local environment file from the template:
-   ```bash
-   cp .env.example .env
-   ```
-2. Start PostgreSQL 16 (`pgvector`), database migrations (`migrate`), API (`api`), background worker (`worker`), and frontend (`frontend`):
-   ```bash
-   docker compose up --build
-   ```
-3. Seed the O\*NET v29.0 skill taxonomy sample (idempotent):
-   ```bash
-   docker compose exec api python -m scripts.import_onet --input data/onet_v29_sample.tsv
-   ```
-4. Local endpoints:
-   - **Frontend:** `http://localhost:3000`
-   - **OpenAPI Docs:** `http://localhost:8000/api/v1/docs`
-   - **Health / Readiness:** `http://localhost:8000/api/v1/health/live` & `http://localhost:8000/api/v1/health/ready`
+### A. Real Public Dataset Integration (`O*NET 29.0`, `ESCO v1.2`, `Jobs NYC kpav-sd4t`)
 
-See [.env.example](.env.example) for configuration defaults (`COOKIE_SECURE=false` is required for plain HTTP `http://localhost`, and must be `true` over HTTPS in production).
+Using legally redistributable datasets documented in [NOTICE.md](NOTICE.md) and [Real-Data Experiments](docs/REAL_DATA_EXPERIMENTS.md) (`backend/scripts/import_onet.py`, `import_esco.py`, `import_public_jobs.py`, `run_real_data_experiments.py` over isolated temporary SQLite DBs; curated `<81 KB` excerpts under `backend/data/experiments/`):
 
----
+| Pipeline Probe | Baseline (`18` sample skills) | Committed Excerpts (`113` skills, `8` O\*NET + `10` NYC jobs) | Full O\*NET `15-*` Archive + ESCO + NYC (`211` skills, `38` O\*NET + `10` NYC jobs) |
+|---|---|---|---|
+| **ETL alias direct hits** (11 input terms) | `4` direct / `7` unmapped | `8` direct / `3` unmapped | `10` direct / `1` unmapped (`"data mining"`) |
+| **Synthetic PDF skills extracted** | `4` extracted (`2` taxonomy-linked) | `5` extracted (`4` taxonomy-linked) | `7` extracted (`7/7` taxonomy-linked) |
+| **ESCO alias merging** | — | `2` alias sets merged cleanly (e.g., `Py3K -> Python`, `0` duplicates) | `2` alias sets merged (`0` duplicates) |
+| **NYC Open Data jobs -> Talent Graph** | — | `38` reqs linked; `4` NYC jobs matched (`8` match rows) | `42` reqs linked; `48` total jobs synced (`4` NYC jobs matched) |
 
-## 6. Deployment & Operations
+Evaluating the extracted synthetic candidate against NYC `"Senior Software Developer"` yielded `INSUFFICIENT_EVIDENCE` (`required_met: 0`, `required_missing: 4`, `required_unmet: 0`, `preferred_met: 1`), and repeat runs across all three importers inserted `0` duplicate records/links.
 
-RoleBridge ships deployment templates for **Supabase** (PostgreSQL + `pgvector` and private object storage), **Render** ([render.yaml](render.yaml)), and **Vercel** ([frontend/vercel.json](frontend/vercel.json), configured with Vercel Root Directory set to `frontend`). Full environment requirements, storage configuration, production demo/OpenAPI safety guards, migration release steps, health monitoring, and backup/restore/rollback procedures are documented in [Deployment & Operations Runbook](docs/DEPLOYMENT_RUNBOOK.md).
+### B. Synthetic Evaluation Benchmarks (`backend/evals/`)
+
+Measured locally over versioned synthetic fixtures using the `HashingEmbeddingProvider` (`VECTOR(384)`) baseline:
+
+| Benchmark Suite | Scope | Key Measured Metrics |
+|---|---|---|
+| `python -m evals.run_search_eval` (`rolebridge_synthetic_search_benchmark_v1`) | `13` candidates, `9` queries (exact, alias, semantic, partial, ambiguous, sparse, counterfactual, no-match) | **Reranked:** `nDCG@10=0.9054`, `Recall@10=0.9167`, `MRR=1.0`; **Hybrid:** `nDCG@10=0.9022`, `Recall@10=0.9167`; **Lexical:** `nDCG@10=0.8584`; **Semantic:** `nDCG@10=0.7554`; `unsupported_match_count=0`, `protected_attribute_invariance_passed=true` |
+| `python -m evals.run_assessment_eval` (`rolebridge_synthetic_assessment_benchmark_v1`) | `10` deterministic eligibility test cases | `decision_accuracy=1.0`, `false_exclusion_rate=0.0`, `related_skill_false_equivalence_rate=0.0`, `evidence_reference_validity=1.0`, `contradiction_handled=true`, `counterfactual_consistent=true` |
+| `python -m evals.run_profile_extraction_eval` | `4` synthetic PDFs | Skills F1 `0.929`, Experience F1 `0.857`, Education/Projects/Certifications F1 `1.0`, `evidence_link_accuracy=1.0`, `invented_date_count=0` |
+| `python -m evals.run_workflow_eval` | Synthetic agentic + MCP benchmark | `workflow_completion_rate=1.0`, `mcp_tool_success_rate=1.0`, `evidence_attribution_rate=1.0`, `unsupported_claim_rate=0.0` |
 
 ---
 
-## 7. Testing & Verification
+## 5. Security, Authentication & Tenant Isolation
 
-### Backend
+- **Session Auth & Role Boundaries:** Passwords hash with `Argon2id`. Login issues `HttpOnly` `rb_session` cookies tracked in `user_sessions` plus `rb_csrf` validated via `X-CSRF-Token` on mutations. Four backend-enforced roles (`ADMIN`, `RECRUITER`, `REVIEWER`, `CANDIDATE`) enforce strict boundaries between `users` authentication tables and `candidates` profile records.
+- **Tenant Isolation:** Production enforces single-organization tenancy (`ORGANIZATION_TENANT_KEY`) server-side and rejects spoofed `X-Tenant-Key` switching with HTTP `403 CROSS_TENANT_ACCESS_DENIED`.
+- **Network, Input & Header Controls:** Enforces `TrustedHostMiddleware`, strict CORS allowlists, `X-Request-Id` correlation, PII-redacted JSON access logging (`rolebridge.access`), bounded CIDR proxy parsing (`TRUSTED_PROXY_IPS`), SSRF validation on outbound URLs, sliding-window rate limits + login failure backoff, CSP (`frame-ancestors 'none'`, `object-src 'none'`), HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and automated `pip-audit` (`0` vulnerabilities) and `npm audit --omit=dev` (`0` vulnerabilities).
+
+---
+
+## 6. Verification & Backup Results
+
+### Cloud CI (`4e6034fe7b5603591526ec4a45593d5a57ebed87`, Run [`50822605184`](https://github.com/Parvinder10/RoleBridge/actions/runs/50822605184) — `success`)
+- **Backend (`pgvector/pgvector:pg16`):** `93 passed, 0 failed, 0 skipped` (`83.13s`), including all `6` PostgreSQL 16 tests in `backend/tests/test_migrations_pg.py` (immutability triggers, FTS + HNSW `EXPLAIN`, concurrency, queue leasing, Talent Graph sync); `pip-audit -r requirements.txt` (`0` vulnerabilities); `ruff check` clean; Alembic clean upgrade/downgrade/re-upgrade (`0015_ai_eval_mlops`).
+- **O\*NET, ESCO & NYC PostgreSQL Importers:** Sample idempotency (`18` inserted -> repeat `0` inserted, `18` skipped), O\*NET excerpt (`82` inserted, `8` occupations), ESCO (`13` inserted, `2` aliases merged, `4` broader links), and NYC postings (`10` jobs inserted, `38` requirements linked) all passed in PostgreSQL CI.
+- **PostgreSQL 16 Backup & Restore Verification (`scripts/db_backup.py` with `pg_dump 16.16`):** Generated compressed `.dump` (`197,147` B) + `.sha256` + redacted `.manifest.json`; `restore-verify` into isolated `rolebridge_restore_verify` returned `"status": "VERIFIED"`, `"has_pgvector": true`, `"has_immutability_trigger": true`, `"alembic_revision": "0015_ai_eval_mlops"`, `"skill_taxonomy_count": 18`, while refusing restoration onto source `DATABASE_URL`.
+- **Frontend & Playwright E2E:** `npm audit --omit=dev` (`0` vulnerabilities), `typecheck`, `lint`, and Next.js `16.5.3` build passed; full Docker Compose stack (`postgres`, `migrate`, `api`, `worker`, `frontend`) passed health checks, `worker --once` started/stopped cleanly, and Playwright passed **`13/13` browser E2E specs** (`18.5s`).
+
+### Live Production Smoke Verification (`4e6034fe7b5603591526ec4a45593d5a57ebed87`)
+- **Verified Live:** All `14` Vercel routes returned HTTP `200` with CSP/HSTS/security headers; Chromium browser verification confirmed clean rendering on `/login`, `/register`, clean unauthenticated redirects to `/login`, non-admin Demo Login UI, and zero console/runtime errors; backend `/health/live` (`200 {"status":"ok"}`) and `/health/ready` (`200 {"status":"ready"}`) succeeded; `/docs`, `/redoc`, and `/openapi.json` returned `404`; unauthenticated requests to protected routes (including `POST /background-jobs/drain`) returned `401`; `X-Tenant-Key` spoofing returned `403`; CORS allowed `https://rolebridge-orcin.vercel.app` (`200`) and rejected `https://evil.example` (`400`); `POST /auth/demo-login {"role":"admin"}` rejected (`400`).
+- **Intentionally Not Run Against Live Production DB:** Live authenticated demo-login session creation, live multi-role RBAC checks (`RECRUITER` vs `CANDIDATE` vs `ADMIN`), and authenticated `/health/metrics` queue checks were **not tested** on production to preserve strict zero-mutation guarantees on Supabase `user_sessions` and `audit_events` (covered instead in CI Run `50822605184`).
+
+---
+
+## 7. Known Limitations & Hosting Constraints
+
+- **Render Free Worker & Cold-Start Behavior:** Render workspace runs `rolebridge-api` (`WEB_CONCURRENCY=1`, sleeps after ~15m inactivity with ~50s wake latency) without a separate paid `rolebridge-worker` container. Async queue jobs (`extract-async`, `run_immediately=false`, `async_mode=true`, large graph syncs) remain `PENDING` unless `WORKER_INLINE_FALLBACK_ENABLED=true`, an administrator runs `POST /api/v1/background-jobs/drain`, or a worker daemon executes; Render pushes also require manual dashboard deploy until a Render GitHub App/webhook is attached.
+- **Supabase Free Backup Coverage:** Supabase Free lacks managed daily backups and Point-in-Time Recovery (PITR). Repeatable pre-release backups use off-host `scripts/db_backup.py` (`pg_dump`/`pg_restore`); managed backups require Supabase Pro.
+- **Demo-Login Sandbox Boundary:** Live `/auth/demo-login` stays limited to non-admin roles on synthetic sandbox data; `DEMO_LOGIN_ENABLED` and `ALLOW_DEMO_LOGIN_IN_PRODUCTION` must both be `false` on any real-applicant environment.
+- **Single-Process Rate Limiting & Optional Providers:** Built-in rate limiting and brute-force backoff (`core/rate_limit.py`) use bounded in-memory sliding windows (`10,000` keys max); multi-replica scaling requires edge/WAF rate limits. Paid external LLM endpoints, OCR (`NO_EXTRACTABLE_TEXT` returned for scanned PDFs), GPU `faster-whisper` STT (`LocalBaselineSTTProvider` default), ClamAV malware scanning, and external credential registries remain unconfigured optional adapters.
+- **Local vs. Cloud Test Parity:** Windows hosts without Docker or PostgreSQL 16 skip the `5` PostgreSQL-specific tests in `tests/test_migrations_pg.py` locally (`88 passed, 5 skipped`) and verify them in CI (`93 passed, 0 skipped`).
+
+---
+
+## 8. Local Setup & Reproducible Testing
+
+### Quick Start (Docker Compose — PostgreSQL 16 + Worker + API + Frontend)
+```bash
+cp .env.example .env
+docker compose up --build
+docker compose exec api python -m scripts.import_onet --input data/onet_v29_sample.tsv
+```
+- **Frontend:** `http://localhost:3000` | **OpenAPI Docs:** `http://localhost:8000/api/v1/docs` | **Readiness:** `http://localhost:8000/api/v1/health/ready`
+- Keep `COOKIE_SECURE=false` for local HTTP `http://localhost`; set `COOKIE_SECURE=true` over HTTPS in production.
+
+### Backend & Evaluation Commands
 ```bash
 cd backend
-ruff check app tests scripts
+pip-audit -r requirements.txt
+ruff format --check app tests scripts && ruff check app tests scripts
 pytest -v
-python -m evals.run_search_eval
-python -m evals.run_assessment_eval
-```
-Run PostgreSQL-specific trigger, concurrency, and `pgvector` tests against a PostgreSQL 16 + `pgvector` database:
-```bash
 TEST_DATABASE_URL=postgresql+psycopg://rolebridge:test_password@localhost:5432/rolebridge_test pytest -v
+python -m scripts.run_real_data_experiments
+python -m evals.run_search_eval && python -m evals.run_assessment_eval
+python -m evals.run_profile_extraction_eval && python -m evals.run_workflow_eval
 ```
 
-### Frontend
+### Frontend Commands
 ```bash
 cd frontend
-npm run typecheck
-npm run lint
-npm run build
+npm audit --omit=dev
+npm run typecheck && npm run lint && npm run build
 npm run test:e2e
 ```
 
----
-
-## 8. Data Sources, Operational Constraints & Known Limitations
-
-- **Background Processing & Worker Requirement:** `background_jobs` provides PostgreSQL `FOR UPDATE SKIP LOCKED` leasing, crash recovery, retries, stale-pending monitoring (`GET /api/v1/health/metrics`), and dead-letter handling when a worker runs (`python -m app.modules.background_jobs.worker`, or `--once` / `POST /api/v1/background-jobs/drain`). Because the current Render Free deployment runs only `rolebridge-api` without a paid worker service, async operations (`POST /api/v1/resumes/{id}/extract-async`, `POST /api/v1/imports/{id}/execute` with `run_immediately=false`, `POST /api/v1/workspace/exports` with `run_immediately=false`, `POST /api/v1/workflows/{id}/run?async_mode=true`, `talent_graph.sync_full`, `search.reindex_candidate`, `lifecycle.cleanup_expired_sessions`, and failed `storage.delete_blob` retries) stay `PENDING` unless `WORKER_INLINE_FALLBACK_ENABLED=true`, an admin invokes `/api/v1/background-jobs/drain`, or a worker daemon runs. Interactive workflows default to synchronous execution paths (`POST /api/v1/resumes/{id}/extract` + `/profile/extract`, `run_immediately=true`, `async_mode=false`, and `POST /api/v1/talent-graph/sync`). See [Deployment & Operations Runbook](docs/DEPLOYMENT_RUNBOOK.md) for worker and backup automation (`scripts/db_backup.py`).
-- **Rate Limiting & Single-Instance Deployment:** `SlidingWindowRateLimiter` and `LoginBackoffTracker` use thread-safe in-memory sliding windows bounded to 10,000 keys rather than an external Redis cluster (keeping zero Redis dependencies across local and free-tier cloud environments). On single-instance hosts (`WEB_CONCURRENCY=1`), client IPs resolve through `TRUSTED_PROXY_IPS` CIDRs; horizontal multi-replica scaling requires enforcing rate limits at the reverse proxy/WAF layer.
-- **Render Free-Tier Cold Starts, Auto-Deploy & Manual Migrations:** Inactive Render Free instances spin down after ~15 minutes of inactivity and take ~50 seconds to wake on the next request. Render `Pre-Deploy Command` is also unavailable on the Free plan, so Alembic migrations must run manually against PostgreSQL before releasing schema-dependent API changes. In addition, the GitHub repository currently has Vercel installed as a GitHub App (`github.com/Parvinder10/RoleBridge/settings/installations`) but no Render GitHub App or repository webhook (`github.com/Parvinder10/RoleBridge/settings/hooks`), so pushes to `main` automatically trigger GitHub Actions and Vercel while Render `rolebridge-api` requires a manual dashboard deploy (or installing/authorizing the Render GitHub App for `Parvinder10/RoleBridge`).
-- **Supabase Free-Plan Backup Coverage:** Live verification confirmed that `rolebridge-prod` runs on Supabase Free Plan, which does **not** include daily automated backups or Point-in-Time Recovery (PITR). Repeatable pre-release `pg_dump` backups with SHA-256 checksums, retention pruning, secret-redacted manifests, and non-destructive `restore-verify` automation are provided in `backend/scripts/db_backup.py` and documented in [Deployment & Operations Runbook](docs/DEPLOYMENT_RUNBOOK.md); Pro Plan is required for provider-managed automated backups.
-- **Public Occupational & Job Datasets:** Taxonomies and public job experiments combine O\*NET Database v29.0 (CC BY 4.0), European Commission ESCO v1.2 (CC BY 4.0 / EU Open Data), and NYC Open Data Jobs NYC Postings (`kpav-sd4t`, Public Domain), with notices in [NOTICE.md](NOTICE.md) and methodology/metrics in [Real-Data Experiments](docs/REAL_DATA_EXPERIMENTS.md). Retrieval and fairness benchmarks (`evals/`) still rely on isolated synthetic fixtures rather than production hiring outcomes.
-- **Document & Voice Processing:** OCR for image-only PDFs, GPU `faster-whisper` STT inference, and production ClamAV malware scanning are not bundled in the base runtime; structural validation and deterministic local baselines operate safely out of the box.
-- **External AI, Embeddings & Connectors:** Semantic retrieval defaults to the 384-dimensional `HashingEmbeddingProvider` baseline (`evals/run_search_eval.py` shows lexical currently outperforms hybrid on `nDCG@10`). External `http_json_compat` LLM endpoints, external issuer verification registries, and ATS connector secrets remain unconfigured and explicitly report unavailable status until supplied at runtime.
-- **Verification Status:** Automated CI ([GitHub Actions Workflow](.github/workflows/ci.yml)) covers Ruff, repeatable `pip-audit -r requirements.txt` and `npm audit --omit=dev` checks, PostgreSQL 16 migrations + triggers + `pgvector` tests, O\*NET + ESCO + NYC public-data importers, PostgreSQL `db_backup.py` backup/restore-verify checks, frontend lint/typecheck/build, Docker Compose startup with `worker --once`, and 13 Playwright E2E scenarios. Deployed production release `5f298ec` (`5f298ece692f2fa9220f6ecb664633f597b43bce`) is live on [Vercel](https://rolebridge-orcin.vercel.app), [Render](https://rolebridge-api.onrender.com/api/v1/health/ready), and Supabase (`rolebridge-prod`); see [Test Strategy](docs/TEST_STRATEGY.md) to distinguish local, CI, staging, and live smoke coverage.
-
-Engineering matrices: [Feature Truth Ledger](FEATURE_TRUTH_LEDGER.md) · [Claim Verification Ledger](CLAIM_VERIFICATION.md) · [Architecture Roadmap](docs/IMPLEMENTATION_ROADMAP.md) · [Security & Responsible AI](docs/SECURITY_AND_RESPONSIBLE_AI.md)
+### Operational & Audit Documentation
+- [Deployment & Operations Runbook](docs/DEPLOYMENT_RUNBOOK.md)
+- [Real-Data Experiments](docs/REAL_DATA_EXPERIMENTS.md)
+- [Test Strategy](docs/TEST_STRATEGY.md)
+- [Feature Truth Ledger](FEATURE_TRUTH_LEDGER.md) | [Claim Verification Ledger](CLAIM_VERIFICATION.md) | [Data Strategy](docs/DATA_STRATEGY.md) | [AI Evaluation Plan](docs/AI_EVALUATION_PLAN.md)

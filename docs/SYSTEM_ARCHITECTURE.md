@@ -24,7 +24,7 @@ flowchart TB
     end
 
     subgraph Worker["Async Worker (Python)"]
-        DocParser["PDF/DOCX Extractor (PyMuPDF / python-docx)"]
+        DocParser["PDF/DOCX Extractor (pypdf / python-docx)"]
         LLMExtract["Structured Extractor & Evidence Linker"]
         Embedder["Embedding Generator"]
         STT["Speech-to-Text & Rubric Evaluator"]
@@ -33,13 +33,13 @@ flowchart TB
 
     subgraph Data["Data & Storage Layer"]
         PG[("PostgreSQL 16 + pgvector\n(Relational + FTS + Vectors + Job Queue)")]
-        ObjStore[("Local Volume / S3-Compatible\nEncrypted Object Storage")]
+        ObjStore[("Local Volume / Supabase\nPrivate Object Storage")]
     end
 
     subgraph AIProviders["Replaceable AI Provider Interfaces"]
-        EmbProv["Embedding Provider\n(Local SentenceTransformers / API)"]
-        LLMProv["LLM Provider\n(Local Ollama / vLLM / API)"]
-        STTProv["STT Provider\n(Local faster-whisper / API)"]
+        EmbProv["Embedding Provider\n(HashingEmbeddingProvider 384 / Pluggable)"]
+        LLMProv["LLM Provider\n(deterministic_local / http_json_compat)"]
+        STTProv["STT Provider\n(LocalBaselineSTTProvider / External API)"]
     end
 
     UI_Recruiter -->|HTTPS / REST JSON| Auth
@@ -67,8 +67,8 @@ flowchart TB
 | Frontend | Next.js (App Router), React, TypeScript | Strong typing, SSR/CSR flexibility, easy form validation & audio MediaRecorder integration. |
 | Backend API | Python 3.12, FastAPI, Pydantic v2 | Unified language with AI/ML/PDF libraries; automatic OpenAPI schema generation; strict request/response validation. |
 | Database | PostgreSQL 16 + `pgvector` | Single source of truth for relational data, full-text search (`tsvector`/`pg_trgm`), vector similarity (`HNSW`/`IVFFlat`), and lightweight job queue (`FOR UPDATE SKIP LOCKED`). Eliminates Redis/Kafka/Pinecone. |
-| Document Parsing | PyMuPDF (`fitz`) + `python-docx` | Fast, local, deterministic page/block coordinate extraction for PDFs and structured paragraph/table extraction for DOCX. |
-| AI Providers | Abstract Python Protocols (`EmbeddingProvider`, `LLMProvider`, `STTProvider`) | Default local implementations (`sentence-transformers`, `faster-whisper`, Ollama) require zero paid API keys; cloud APIs can be swapped via env config. |
+| Document Parsing | `pypdf` + `python-docx` (plus `openpyxl` / `xlrd` for tabular sheets) | Permissive BSD/MIT parsing without AGPL dependencies; extracts page-indexed PDF text, ordered DOCX blocks, and detects empty/scanned PDFs (`NO_EXTRACTABLE_TEXT`). |
+| AI Providers | Abstract provider interfaces (`HashingEmbeddingProvider` 384-dim, `deterministic_local` / `http_json_compat`, `LocalBaselineSTTProvider`) | Zero external API keys or GPUs required for baseline reproducibility; replaceable with hosted providers via env config. |
 | Storage | Private local Docker volume (dev) / Replaceable `StorageBackend` S3-compatible private bucket (prod) | Never exposed via static URLs; supports authenticated streaming, encryption at rest, and access auditing. |
 | Testing & CI | `pytest`, `Playwright`, Docker Compose, GitHub Actions | Reproducible local stack and automated CI verification. |
 
@@ -79,13 +79,13 @@ flowchart TB
 Inside `backend/app/`:
 - `core/`: Config, DB session/transactions, auth/JWT, RBAC dependencies, rate limiting, audit logger.
 - `modules/jobs/`: Job CRUD, immutable `job_versions`, `job_requirements`, `skill_taxonomy`.
-- `modules/candidates/`: Candidate profiles, resume upload validation, field corrections.
-- `modules/ingestion/`: PyMuPDF & python-docx parsers, untrusted-text sanitization, structured extraction orchestrator.
+- `modules/resumes/`, `modules/extraction/`, `modules/profiles/`: Streaming PDF/DOCX validation, `pypdf` / `python-docx` page/block extraction, immutable `evidence_blocks`, deterministic structured profile extraction, and separate correction tracking.
 - `modules/assessments/`: Deterministic rule engine (`rule_engine.py` v1.0.0) evaluating published `job_versions` against authoritative `profile_extractions`, concurrency-safe versioned `candidate_assessments`, snapshotted `assessment_criterion_results`, append-only `assessment_reviews` with optimistic concurrency, and resume-deletion snippet redaction.
-- `modules/search/`: Query parser (`required_skills` vs `preferred_skills`, O\*NET alias normalization), incremental search document indexer (`candidate_search_documents` with `content_hash` deduplication), PostgreSQL weighted FTS (`tsvector` + GIN) + `pgvector` `VECTOR(384)` (HNSW) hybrid RRF (`k=60`) retrieval, and grounded evidence explanations (`search_runs`).
-- `modules/voice/`: Consent verification, interview session state machine, STT integration, rubric evaluator, retention cleanup.
-- `modules/reviews/`: Recruiter overrides, audit log queries, evaluation metrics endpoints.
-- `workers/`: Async task runner polling `background_jobs` with worker leases (`locked_by`, `lease_expires_at`), crash recovery, idempotency keys, retry backoff, and dead-letter handling.
+- `modules/search/`: Query parser (`required_skills` vs `preferred_skills`, O\*NET/ESCO alias normalization), incremental search document indexer (`candidate_search_documents` with `content_hash` deduplication), PostgreSQL weighted FTS (`tsvector` + GIN) + `pgvector` `VECTOR(384)` (HNSW) hybrid RRF (`k=60`) + reranked retrieval, and grounded evidence explanations (`search_runs`).
+- `modules/voice/`: Consent verification, interview session state machine, transcript review, job-content rubric evaluator, retention cleanup.
+- `modules/ingestion/`, `modules/workspace/`, `modules/talent_graph/`: 100k multi-format ETL pipeline, paginated Data Workspace CRUD + formula-sanitized exports, and PostgreSQL Talent Graph matching.
+- `modules/credentials/`, `modules/workflows/`, `modules/mcp_server/`, `modules/integrations/`, `modules/mlops/`: Consent-gated credential verification, resumable workflows with human approvals, audited MCP tools, versioned data contracts/webhooks, and MLOps evaluation telemetry.
+- `modules/background_jobs/`: Async PostgreSQL task queue (`FOR UPDATE SKIP LOCKED`), worker daemon/CLI (`worker.py`), leases, retry backoff, dead-letter recovery, configurable inline fallback, and admin drain.
 
 ---
 
@@ -99,7 +99,7 @@ Inside `backend/app/`:
 | Deterministic Eligibility Check | **Sync** (or batch Async) | Pure rule evaluation over already-extracted DB rows takes <50 ms per candidate; batch re-evaluation of 1,000+ candidates on a new `job_version` runs **Async**. |
 | Hybrid Retrieval (BM25 + pgvector) | **Sync** | Indexed PostgreSQL queries over <50k candidates complete in <300 ms. |
 | Optional Cross-Encoder Reranking (Top-K=50) | **Sync** (with timeout fallback) or **Async** | Reranking 20–50 candidates on CPU takes 0.5–3s; configurable timeout falls back to hybrid score if exceeded. |
-| Voice STT Transcription & Rubric Assessment | **Async** | Audio transcription (`faster-whisper`) and rubric linking take 5–60s; candidate polls session status. |
+| Voice STT Transcription & Rubric Assessment | **Async / Pluggable** | Baseline runs deterministically via `LocalBaselineSTTProvider`; external STT transcription requires async worker processing. |
 | Scheduled Retention Deletion | **Async (Cron/Worker)** | Periodic sweeper deletes expired audio/files and logs `audit_events`. |
 
 ---

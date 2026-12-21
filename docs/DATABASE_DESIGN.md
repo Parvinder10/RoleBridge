@@ -52,7 +52,7 @@ erDiagram
 All primary keys use `UUID` (`gen_random_uuid()`), and all timestamps use `TIMESTAMPTZ` in UTC.
 
 ### 2.1 Identity & Access (Separated from Candidate Profiles)
-- **`roles`**: `id (UUID PK)`, `name (TEXT UNIQUE NOT NULL)` (`candidate`, `recruiter`, `hiring_manager`, `admin`), `description (TEXT)`. *(Simple initial RBAC; see Section 4 for optional simplification to `users.role` enum.)*
+- **`roles`**: `id (UUID PK)`, `name (TEXT UNIQUE NOT NULL)` (`CANDIDATE`, `RECRUITER`, `REVIEWER`, `ADMIN`), `description (TEXT)`. *(Joined via `user_roles` for multi-role RBAC enforcement.)*
 - **`users`**: `id (UUID PK)`, `email (TEXT UNIQUE NOT NULL)`, `password_hash (TEXT NOT NULL)`, `role_id (UUID FK -> roles.id)`, `is_active (BOOLEAN DEFAULT true)`, `created_at (TIMESTAMPTZ)`. *(Strictly authentication identity & RBAC; contains no resume, skill, or assessment data.)*
   - *Index:* `idx_users_email` (unique).
 
@@ -110,7 +110,7 @@ All primary keys use `UUID` (`gen_random_uuid()`), and all timestamps use `TIMES
 
 - **Versioning:** `job_versions` and `eligibility_rules.rule_version` are append-only once published. `eligibility_results`, `retrieval_runs`, and `interview_sessions` reference `job_version_id` directly, ensuring historical decisions remain reproducible even after job edits.
 - **Embedding Migration & Re-indexing:**
-  - Initial benchmark uses `VECTOR(384)` (`sentence-transformers/all-MiniLM-L6-v2`) with provider/model/version/dimension metadata recorded on every row.
+  - Configured for `VECTOR(384)` (default deterministic `HashingEmbeddingProvider` baseline; replaceable with denser 384-dim sentence-embedding models) with provider/model/version/dimension metadata recorded on every row.
   - To migrate to a new model or dimension: (1) add a nullable shadow column (e.g. `profile_embedding_v2 VECTOR(N)`), (2) enqueue batch re-embedding jobs in `background_jobs`, (3) build the new HNSW index `CONCURRENTLY`, (4) update app config to read the new column, and (5) drop the legacy column/index.
 - **Retention & Deletion:**
   - `resumes` and `interview_sessions` carry `retention_until` (default: 90 days post-job-close or immediate on consent revocation).
@@ -122,5 +122,5 @@ All primary keys use `UUID` (`gen_random_uuid()`), and all timestamps use `TIMES
 ## 4. Schema Simplification: Unnecessary Tables Identified
 
 To avoid overengineering for a small team, the following tables can be **removed or merged** without losing functionality:
-1. **`roles` table:** Since RoleBridge has 4 fixed application roles (`candidate`, `recruiter`, `hiring_manager`, `admin`), storing `role` as a PostgreSQL `ENUM` or `CHECK` constraint directly on `users` eliminates a join on every authenticated request.
+1. **`roles` / `user_roles` vs. single role enum:** RoleBridge retains `roles` + `user_roles` so accounts such as sandbox demo recruiters can hold multiple roles cleanly (e.g. `RECRUITER` + `REVIEWER`) while keeping `users` auth records isolated from `candidates` PII.
 2. **`candidate_profiles` (if 1:1 with `candidates`):** Could be merged into `candidates` if only one active profile per candidate were stored. Separating `candidates` (identity/PII) from structured profile/search tables enforces a clean boundary so retrieval queries never accidentally select PII or `protected_attributes_isolated`.

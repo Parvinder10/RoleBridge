@@ -393,6 +393,23 @@ def test_demo_login_production_guard_and_cross_tenant_rejection(
             allow_demo_login_in_production=False,
         )
 
+    # Explicit opt-in allows production demo login on isolated sandboxes
+    prod_demo_opt_in = Settings(
+        app_env="production",
+        app_secret_key="b" * 64,
+        database_url="postgresql+psycopg://user:secret@db.example:5432/rolebridge",
+        cookie_secure=True,
+        cors_origins="https://app.example.com",
+        allowed_hosts="api.example.com",
+        storage_backend="supabase",
+        supabase_url="https://proj.supabase.co",
+        supabase_service_role_key="service-role-secret",
+        demo_login_enabled=True,
+        allow_demo_login_in_production=True,
+    )
+    assert prod_demo_opt_in.demo_login_enabled is True
+    assert prod_demo_opt_in.allow_demo_login_in_production is True
+
     # Even if demo_login_enabled=True in production without allow_demo_login_in_production,
     # runtime endpoints deny demo sessions and config reports disabled.
     prod_settings = Settings.model_construct(

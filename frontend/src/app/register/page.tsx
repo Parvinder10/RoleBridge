@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
+import { DemoLoginSection } from "@/components/DemoLoginSection";
 import { apiFetch, ApiError } from "@/lib/api";
 
 export default function RegisterPage() {
@@ -12,6 +13,7 @@ export default function RegisterPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -80,10 +82,20 @@ export default function RegisterPage() {
               minLength={10}
             />
           </div>
-          <button type="submit" className="btn" disabled={submitting} style={{ width: "100%" }}>
+          <button
+            type="submit"
+            className="btn"
+            disabled={submitting || demoBusy}
+            style={{ width: "100%" }}
+          >
             {submitting ? "Creating account..." : "Register"}
           </button>
         </form>
+        <DemoLoginSection
+          disabled={submitting}
+          onError={setError}
+          onBusyChange={setDemoBusy}
+        />
         <p style={{ marginTop: "1rem", fontSize: "0.875rem", color: "#475569" }}>
           Already registered? <Link href="/login">Sign in</Link>
         </p>

@@ -92,10 +92,12 @@ def _handle_cleanup_expired_sessions(db: Session, payload: dict[str, Any]) -> No
     retention_days = int(payload.get("retention_days") or get_settings().session_retention_days)
     cutoff = datetime.now(UTC) - timedelta(days=retention_days)
     db.execute(
-        delete(UserSession).where(
+        delete(UserSession)
+        .where(
             (UserSession.expires_at < cutoff)
             | ((UserSession.revoked_at.is_not(None)) & (UserSession.revoked_at < cutoff))
         )
+        .execution_options(synchronize_session="fetch")
     )
     db.commit()
 

@@ -71,15 +71,15 @@ flowchart LR
 
 ### Operations Requiring a Background Worker
 
-The following paths enqueue records into PostgreSQL `background_jobs` (`FOR UPDATE SKIP LOCKED` with lease recovery, retries, and DLQ). When no `worker` process is active, these queued rows remain `PENDING`:
+The following paths enqueue records into PostgreSQL `background_jobs` (`FOR UPDATE SKIP LOCKED` with lease recovery, retries, and DLQ). When no dedicated `worker` daemon is running, jobs stay `PENDING` unless `WORKER_INLINE_FALLBACK_ENABLED=true`, a caller passes a synchronous execution parameter, or an administrator invokes `POST /api/v1/background-jobs/drain`:
 
-| Operation / Endpoint | Queue `job_type` | Synchronous Fallback (No Worker Needed) |
+| Operation / Endpoint | Queue `job_type` | Synchronous / Single-Service Fallback |
 |---|---|---|
-| `POST /api/v1/resumes/{id}/extract-async` | `resume.extract_and_index` | `POST /api/v1/resumes/{id}/extract` followed by `POST /api/v1/resumes/{id}/profile/extract` |
-| `POST /api/v1/imports/{id}/execute` (`run_immediately=false`) | `data.import_execute` | Pass `run_immediately=true` |
-| `POST /api/v1/workspace/exports` (`run_immediately=false`) | `data.export_execute` | Pass `run_immediately=true` |
-| `POST /api/v1/workflows/{id}/run?async_mode=true` (or `auto_enqueue=true`) | `workflow.advance` | Use default `async_mode=false` (`auto_enqueue=false`) |
-| Post-import full graph refresh / reindex / expired-session cleanup / async blob delete retries | `talent_graph.sync_full`, `search.reindex_candidate`, `lifecycle.cleanup_expired_sessions`, `storage.delete_blob` | Call `POST /api/v1/talent-graph/sync`; profile updates update search synchronously; `DELETE /resumes/{id}` deletes storage inline first |
+| `POST /api/v1/resumes/{id}/extract-async` | `resume.extract_and_index` | Pass `?run_immediately=true`, set `WORKER_INLINE_FALLBACK_ENABLED=true`, or call `POST /api/v1/resumes/{id}/extract` + `/profile/extract` |
+| `POST /api/v1/imports/{id}/execute` (`run_immediately=false`) | `data.import_execute` | Pass `run_immediately=true` (or enable `WORKER_INLINE_FALLBACK_ENABLED=true`) |
+| `POST /api/v1/workspace/exports` (`run_immediately=false`) | `data.export_execute` | Pass `run_immediately=true` (or enable `WORKER_INLINE_FALLBACK_ENABLED=true`) |
+| `POST /api/v1/workflows/{id}/run?async_mode=true` (or `auto_enqueue=true`) | `workflow.advance` | Use default `async_mode=false` / `auto_enqueue=false` (or enable `WORKER_INLINE_FALLBACK_ENABLED=true`) |
+| Post-import full graph refresh / reindex / expired-session cleanup / async blob delete retries | `talent_graph.sync_full`, `search.reindex_candidate`, `lifecycle.cleanup_expired_sessions`, `storage.delete_blob` | Small imports (`<=5000` rows) sync synchronously; `WORKER_INLINE_FALLBACK_ENABLED=true` runs graph sync inline; `ADMIN` can trigger `POST /api/v1/background-jobs/drain`; `GET /api/v1/health/metrics` reports `stale_pending_count` |
 
 ### Worker Deployment Options
 
@@ -87,6 +87,7 @@ The following paths enqueue records into PostgreSQL `background_jobs` (`FOR UPDA
 2. **External Container Host / Cron Runner:** Run `backend/Dockerfile` with the same `DATABASE_URL`, `APP_SECRET_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `STORAGE_BACKEND=supabase` on any Docker host or scheduler:
    - Continuous daemon: `python -m app.modules.background_jobs.worker`
    - Single-batch scheduled drain: `python -m app.modules.background_jobs.worker --once`
+3. **Single-Service Free-Tier Safeguards (No Extra Paid Infrastructure):** Keep `WORKER_INLINE_FALLBACK_ENABLED=true` only when short synchronous execution fits request timeouts, monitor `stale_pending_count` on `GET /api/v1/health/metrics`, and invoke `ADMIN`-gated `POST /api/v1/background-jobs/drain` after maintenance windows or scheduled jobs. Note: without a separate worker, long-running queued tasks execute synchronously within API worker limits.
 
 ---
 
@@ -142,20 +143,21 @@ Inspection of the live `rolebridge-prod` Supabase project confirms:
 
 ### Logical Backup & Restoration Procedure
 
-Until the database is upgraded to Supabase Pro, operators must take logical `pg_dump` backups before schema upgrades or bulk administrative edits and retain them in encrypted off-host storage:
+Until the database is upgraded to Supabase Pro, operators can run the repeatable automation in `backend/scripts/db_backup.py` before schema upgrades or bulk administrative edits and retain the encrypted artifacts off-host:
 
 ```bash
-# 1. Pre-release snapshot (run using direct PostgreSQL / Session Pooler connection)
-pg_dump --format=custom --no-owner --no-privileges "$DIRECT_DATABASE_URL" > rolebridge_backup_$(date +%Y%m%d_%H%M).dump
+cd backend
 
-# 2. Restore verification into a staging PostgreSQL 16 + pgvector database
-pg_restore --clean --if-exists --no-owner --no-privileges -d "$STAGING_DATABASE_URL" rolebridge_backup_YYYYMMDD_HHMM.dump
+# 1. Pre-release snapshot: creates .dump, .dump.sha256, and redacted .manifest.json,
+#    pruning older dumps via --retain-count / --retain-days
+python -m scripts.db_backup backup --output-dir /var/backups/rolebridge --retain-count 7 --retain-days 30
 
-# 3. Verify extensions, triggers, and API readiness
-psql "$STAGING_DATABASE_URL" -c "SELECT extname FROM pg_extension WHERE extname='vector'; SELECT version_num FROM alembic_version;"
+# 2. Verify checksum & restore into a dedicated non-production PostgreSQL 16 + pgvector DB
+#    (script explicitly refuses when target URL matches source DATABASE_URL)
+python -m scripts.db_backup restore-verify --backup-file /var/backups/rolebridge/rolebridge_backup_YYYYMMDD_HHMMSS.dump --target-url "$STAGING_DATABASE_URL"
 ```
 
-Note that `rolebridge-private` objects stored in Supabase Storage are separate from PostgreSQL dumps; export or mirror bucket objects independently if cross-region storage backups are required.
+`restore-verify` validates the `.sha256` checksum, runs `pg_restore --clean --if-exists --no-owner --no-privileges`, and verifies `pg_extension` (`vector`), `alembic_version`, and `trg_job_versions_immutable` triggers on the staging target. Note that `rolebridge-private` objects stored in Supabase Storage are separate from PostgreSQL dumps; export or mirror bucket objects independently if cross-region storage backups are required.
 
 ### Application & Schema Rollback
 

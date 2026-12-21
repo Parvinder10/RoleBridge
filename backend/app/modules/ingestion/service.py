@@ -6,7 +6,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +27,11 @@ from app.models.data_workspace import DataImport, DataImportRow, EtlPipelineRun,
 from app.models.search import CandidateSearchDocument
 from app.models.talent_graph import TalentGraphEdge, TalentGraphNode
 from app.modules.audit.service import record_audit_event
-from app.modules.background_jobs.service import enqueue_job
+from app.modules.background_jobs.service import (
+    enqueue_job,
+    finish_inline_job,
+    prepare_inline_lease,
+)
 from app.modules.ingestion.etl import build_skill_alias_lookup, normalize_and_validate_record
 from app.modules.ingestion.parsers import (
     ALLOWED_INGESTION_FORMATS,
@@ -757,7 +761,7 @@ def execute_import_job(
 
     graph_edges_synced = 0
     if sync_graph and sync_graph_ids and not cancelled:
-        if len(sync_graph_ids) <= 2500:
+        if len(sync_graph_ids) <= 2500 or get_settings().worker_inline_fallback_enabled:
             cache: dict[tuple[str, str], uuid.UUID] = {}
             recs = db.scalars(select(TalentRecord).where(TalentRecord.id.in_(sync_graph_ids))).all()
             for r in recs:
@@ -853,33 +857,24 @@ def queue_import_execution(
     imp.config_json = config.model_dump(exclude={"mapping", "sheet_name"})
     imp.status = "QUEUED"
 
+    effective_inline = config.run_immediately or get_settings().worker_inline_fallback_enabled
     job = enqueue_job(
         db,
         job_type="data.import_execute",
         idempotency_key=f"data_import:{imp.id}",
         payload={"import_id": str(imp.id)},
-        max_attempts=1 if config.run_immediately else 3,
+        max_attempts=1 if effective_inline else 3,
     )
-    owned_inline_lease = False
-    if config.run_immediately:
-        if job.status == "RUNNING" and job.locked_by != "inline-exec":
-            raise AppError(
-                status.HTTP_409_CONFLICT,
-                "IMPORT_ALREADY_RUNNING",
-                "A background worker is already executing this import.",
-            )
-        if job.status == "PENDING":
-            now_inline = datetime.now(UTC)
-            job.status = "RUNNING"
-            job.attempts += 1
-            job.locked_by = "inline-exec"
-            job.started_at = job.started_at or now_inline
-            job.lease_expires_at = now_inline + timedelta(
-                seconds=get_settings().worker_lease_seconds
-            )
-            owned_inline_lease = True
-        elif job.locked_by == "inline-exec":
-            owned_inline_lease = True
+    owned_inline_lease = (
+        prepare_inline_lease(
+            db,
+            job,
+            conflict_code="IMPORT_ALREADY_RUNNING",
+            conflict_message="A background worker is already executing this import.",
+        )
+        if effective_inline
+        else False
+    )
 
     imp.background_job_id = job.id
     record_audit_event(
@@ -893,22 +888,13 @@ def queue_import_execution(
     )
     db.commit()
 
-    if config.run_immediately:
-        from app.modules.background_jobs.service import mark_job_failed, mark_job_succeeded
-
+    if effective_inline:
         try:
             res = execute_import_job(db, import_id=imp.id, storage=storage)
         except Exception as exc:
-            if owned_inline_lease:
-                mark_job_failed(
-                    db,
-                    job_id=job.id,
-                    worker_id="inline-exec",
-                    error_message=f"{type(exc).__name__}: {exc}",
-                )
+            finish_inline_job(db, job_id=job.id, owns_lease=owned_inline_lease, exc=exc)
             raise
-        if owned_inline_lease:
-            mark_job_succeeded(db, job_id=job.id, worker_id="inline-exec")
+        finish_inline_job(db, job_id=job.id, owns_lease=owned_inline_lease)
         return res
 
     db.refresh(imp)

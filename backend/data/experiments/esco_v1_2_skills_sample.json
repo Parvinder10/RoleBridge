@@ -1,0 +1,218 @@
+{
+  "source_dataset": "esco",
+  "source_version": "1.2",
+  "license": "European Commission ESCO (CC BY 4.0 / EU Open Data)",
+  "source_url": "https://ec.europa.eu/esco/api",
+  "downloaded_at": "2026-12-21T12:13:08.565954+00:00",
+  "skills": [
+    {
+      "uri": "http://data.europa.eu/esco/skill/ccd0a1d9-afda-43d9-b901-96344886e14d",
+      "preferred_label": "Python (computer programming)",
+      "alt_labels": [
+        "Python3000",
+        "Python prog",
+        "Python2",
+        "Python 3k",
+        "Py3K",
+        "Python3",
+        "Pyston"
+      ],
+      "broader_skills": [
+        "computer programming"
+      ],
+      "skill_type": "skill",
+      "description": "The techniques and principles of software development, such as analysis, algorithms, coding, testing and compiling of programming paradigms in Python."
+    },
+    {
+      "uri": "http://data.europa.eu/esco/skill/5ef0c719-5bcb-49f8-b8eb-824388225333",
+      "preferred_label": "use scripting programming",
+      "alt_labels": [],
+      "broader_skills": [],
+      "skill_type": "skill",
+      "description": "Utilise\u00a0specialised ICT tools to create computer code that is interpreted by the corresponding run-time environments in order to extend applications and automate common computer operations. Use programming languages which support this method such as Unix Shell scripts, JavaScript, Python and Ruby."
+    },
+    {
+      "uri": "http://data.europa.eu/esco/skill/a8d07b5a-c1a1-42c6-9d53-db9c7a2ca996",
+      "preferred_label": "PostgreSQL",
+      "alt_labels": [
+        "Postgres"
+      ],
+      "broader_skills": [
+        "database management systems"
+      ],
+      "skill_type": "skill",
+      "description": "The computer program PostgreSQL is a free and open-source software tool for creating, updating and managing databases, developed by the PostgreSQL Global Development Group."
+    },
+    {
+      "uri": "http://data.europa.eu/esco/skill/867137fb-ff1b-4ca3-99f3-cb6969aa2c68",
+      "preferred_label": "TypeScript",
+      "alt_labels": [],
+      "broader_skills": [
+        "computer programming"
+      ],
+      "skill_type": "skill",
+      "description": "The techniques and principles of software development, such as analysis, algorithms, coding, testing and compiling of programming paradigms in TypeScript."
+    },
+    {
+      "uri": "http://data.europa.eu/esco/skill/25f0ea33-b4a2-4f31-b7b4-7d20e827b180",
+      "preferred_label": "data mining",
+      "alt_labels": [],
+      "broader_skills": [],
+      "skill_type": "skill",
+      "description": "The methods of artificial intelligence, machine learning, statistics and databases used to extract content from a dataset."
+    },
+    {
+      "uri": "http://data.europa.eu/esco/skill/8369c2d6-c100-4cf6-bd83-9668d8678433",
+      "preferred_label": "utilise machine learning",
+      "alt_labels": [],
+      "broader_skills": [],
+      "skill_type": "skill",
+      "description": "Use techniques and algorithms that are able to extract mastery out of data, learn from it and make predictions, to be used for program optimisation, application adaptation, pattern recognition, filtering, search engines and computer vision."
+    },
+    {
+      "uri": "http://data.europa.eu/esco/skill/382c11ed-20d5-4ae7-b60e-15fec527fa6c",
+      "preferred_label": "apply statistical analysis techniques",
+      "alt_labels": [
+        "apply numerical analysis to data"
+      ],
+      "broader_skills": [
+        "carry out work-related calculations"
+      ],
+      "skill_type": "skill",
+      "description": "Use models (descriptive or inferential statistics) and techniques (data mining or machine learning) for statistical analysis and ICT tools to analyse data, uncover correlations and forecast trends."
+    },
+    {
+      "uri": "http://data.europa.eu/esco/skill/598de5b0-5b58-4ea7-8058-a4bc4d18c742",
+      "preferred_label": "SQL",
+      "alt_labels": [
+        "Informix 4GL/SQL",
+        "SEQUEL",
+        "Subquery"
+      ],
+      "broader_skills": [
+        "query languages"
+      ],
+      "skill_type": "skill",
+      "description": "The computer language SQL is a query language for retrieval of information from a database and of documents containing the needed information. It is developed by the American National Standards Institute and the International Organization for Standardization."
+    },
+    {
+      "uri": "http://data.europa.eu/esco/skill/c062bab3-3ea0-4291-9220-a2d8fef4bead",
+      "preferred_label": "SQL Server",
+      "alt_labels": [
+        "SQL Server Enterprise Edition",
+        "Microsoft SQL Server Compact",
+        "Microsoft SQL Server",
+        "SQL Server Workgroup Edition",
+        "SQL Server 2005",
+        "SQL Server 2014",
+        "SQL Server Standard Edition",
+        "SQL Server 2012",
+        "SQL Server Web Edition",
+        "Azure SQL Database",
+        "SQL Server 2008",
+        "SQL Server Express Edition",
+        "SQL Server Developer Edition",
+        "MS SQL Server"
+      ],
+      "broader_skills": [
+        "database management systems"
+      ],
+      "skill_type": "skill",
+      "description": "The computer program SQL Server is a tool for creating, updating and managing databases, developed by the software company Microsoft."
+    },
+    {
+      "uri": "http://data.europa.eu/esco/skill/ab1e97ed-2319-4293-a8b7-072d2648822f",
+      "preferred_label": "database management systems",
+      "alt_labels": [
+        "DBMS",
+        "DB engines",
+        "SQL",
+        "database systems"
+      ],
+      "broader_skills": [],
+      "skill_type": "skill",
+      "description": "The tools for creating, updating and managing databases, such as Oracle, MySQL and Microsoft SQL Server."
+    },
+    {
+      "uri": "http://data.europa.eu/esco/skill/0a9acb6b-1139-4be9-b431-3a80a959f2f4",
+      "preferred_label": "Agile project management",
+      "alt_labels": [],
+      "broader_skills": [
+        "ICT project management methodologies"
+      ],
+      "skill_type": "skill",
+      "description": "The agile project management approach is a methodology for planning, managing and overseeing of ICT resources in order to meet specific goals and using project management ICT tools."
+    },
+    {
+      "uri": "http://data.europa.eu/esco/skill/bec4359e-cb92-468f-a997-8fb28e32fba9",
+      "preferred_label": "ICT project management methodologies",
+      "alt_labels": [
+        "structured methodology",
+        "prince2",
+        "software development methodologies",
+        "scrum",
+        "agile"
+      ],
+      "broader_skills": [],
+      "skill_type": "skill",
+      "description": "The methodologies or models for planning, managing and overseeing of ICT resources in order to meet specific goals, such methodologies are Waterfall, Incremental, V-Model, Scrum or Agile and using project management ICT tools."
+    },
+    {
+      "uri": "http://data.europa.eu/esco/skill/cd5efa8c-e44d-4cbc-91c6-796018dbed68",
+      "preferred_label": "perform project management",
+      "alt_labels": [
+        "conduct project management",
+        "manage projects",
+        "perform management of projects",
+        "perform projects management",
+        "project manage",
+        "performing project management",
+        "do project management"
+      ],
+      "broader_skills": [
+        "keep records of work progress"
+      ],
+      "skill_type": "skill",
+      "description": "Manage and plan various resources, such as human resources, budget, deadline, results, and quality necessary for a specific project, and monitor the project's progress in order to achieve a specific goal within a set time and budget."
+    },
+    {
+      "uri": "http://data.europa.eu/esco/skill/bd14968e-e409-45af-b362-3495ed7b10e0",
+      "preferred_label": "cloud technologies",
+      "alt_labels": [
+        "cloud computing"
+      ],
+      "broader_skills": [],
+      "skill_type": "skill",
+      "description": "The technologies which enable access to hardware, software, data and services through remote servers and software networks irrespective of their location and architecture."
+    },
+    {
+      "uri": "http://data.europa.eu/esco/skill/3cee858e-79e8-4a4b-b99f-93c7f735d58b",
+      "preferred_label": "DB2",
+      "alt_labels": [
+        "DB2 Connect",
+        "DB2 for Linux, UNIX and Windows",
+        "DB2 database software",
+        "IBM DB2 database software",
+        "DB2 for z/OS",
+        "DB2 on Cloud",
+        "DB2 for i",
+        "IBM DB2"
+      ],
+      "broader_skills": [
+        "database management systems"
+      ],
+      "skill_type": "skill",
+      "description": "The computer program IBM DB2 is a tool for creating, updating and managing databases, developed by the software company IBM."
+    },
+    {
+      "uri": "http://data.europa.eu/esco/skill/9faa44df-0821-4f69-8f86-184c799cf44f",
+      "preferred_label": "HeroEngine",
+      "alt_labels": [],
+      "broader_skills": [
+        "digital game creation systems"
+      ],
+      "skill_type": "skill",
+      "description": "The cloud-based real-time collaborative platform that consists of integrated development environments and specialised design tools, designed for the rapid iteration of user-derived computer games. \n\u00a0"
+    }
+  ]
+}

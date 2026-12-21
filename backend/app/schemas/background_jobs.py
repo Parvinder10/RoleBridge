@@ -27,6 +27,13 @@ class BackgroundJobOut(BaseModel):
 class BackgroundJobListResponse(BaseModel):
     items: list[BackgroundJobOut]
     counts: dict[str, int]
+    stale_pending_count: int = 0
+    worker_inline_fallback_enabled: bool = False
+
+
+class BackgroundJobDrainOut(BaseModel):
+    processed: int
+    remaining_pending: int
 
 
 class AsyncExtractionAcceptedResponse(BaseModel):

@@ -58,6 +58,8 @@ class Settings(BaseSettings):
     # Background worker & lifecycle retention
     worker_lease_seconds: int = Field(default=120, ge=10, le=3600)
     worker_poll_interval_seconds: float = Field(default=2.0, ge=0.1, le=60.0)
+    worker_inline_fallback_enabled: bool = False
+    worker_stale_pending_seconds: int = Field(default=300, ge=10, le=86400)
     session_retention_days: int = Field(default=30, ge=1, le=365)
 
     # Search & embedding configuration

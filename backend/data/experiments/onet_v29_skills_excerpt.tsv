@@ -1,0 +1,61 @@
+O*NET-SOC Code	Element ID	Element Name	Scale ID	Data Value	N	Standard Error	Lower CI Bound	Upper CI Bound	Recommend Suppress	Not Relevant	Date	Domain Source
+15-1211.00	2.A.1.a	Reading Comprehension	IM	3.88	8	0.1250	3.6300	4.1200	N	n/a	08/2023	Analyst
+15-1211.00	2.A.1.b	Active Listening	IM	3.75	8	0.1637	3.4292	4.0708	N	n/a	08/2023	Analyst
+15-1211.00	2.A.1.c	Writing	IM	3.38	8	0.1830	3.0164	3.7336	N	n/a	08/2023	Analyst
+15-1211.00	2.A.1.d	Speaking	IM	4.00	8	0.0000	4.0000	4.0000	N	n/a	08/2023	Analyst
+15-1211.00	2.A.1.e	Mathematics	IM	3.00	8	0.0000	3.0000	3.0000	N	n/a	08/2023	Analyst
+15-1211.00	2.A.1.f	Science	IM	2.25	8	0.2500	1.7600	2.7400	N	n/a	08/2023	Analyst
+15-1211.00	2.A.2.a	Critical Thinking	IM	3.75	8	0.1637	3.4292	4.0708	N	n/a	08/2023	Analyst
+15-1211.00	2.A.2.b	Active Learning	IM	3.62	8	0.1830	3.2664	3.9836	N	n/a	08/2023	Analyst
+15-1211.00	2.A.2.c	Learning Strategies	IM	3.12	8	0.1250	2.8800	3.3700	N	n/a	08/2023	Analyst
+15-1211.00	2.A.2.d	Monitoring	IM	3.38	8	0.1830	3.0164	3.7336	N	n/a	08/2023	Analyst
+15-1211.00	2.B.1.a	Social Perceptiveness	IM	3.12	8	0.1250	2.8800	3.3700	N	n/a	08/2023	Analyst
+15-1211.00	2.B.1.b	Coordination	IM	3.12	8	0.1250	2.8800	3.3700	N	n/a	08/2023	Analyst
+15-1211.00	2.B.1.c	Persuasion	IM	2.75	8	0.1637	2.4292	3.0708	N	n/a	08/2023	Analyst
+15-1211.00	2.B.1.d	Negotiation	IM	2.50	8	0.1890	2.1296	2.8704	N	n/a	08/2023	Analyst
+15-1211.00	2.B.1.e	Instructing	IM	2.88	8	0.1250	2.6300	3.1200	N	n/a	08/2023	Analyst
+15-1211.00	2.B.1.f	Service Orientation	IM	3.00	8	0.1890	2.6296	3.3704	N	n/a	08/2023	Analyst
+15-1211.00	2.B.2.i	Complex Problem Solving	IM	3.38	8	0.2631	2.8594	3.8906	N	n/a	08/2023	Analyst
+15-1211.00	2.B.3.a	Operations Analysis	IM	3.00	8	0.0000	3.0000	3.0000	N	n/a	08/2023	Analyst
+15-1211.00	2.B.3.b	Technology Design	IM	2.88	8	0.1250	2.6300	3.1200	N	n/a	08/2023	Analyst
+15-1211.00	2.B.3.c	Equipment Selection	IM	2.25	8	0.1637	1.9292	2.5708	N	n/a	08/2023	Analyst
+15-1211.00	2.B.3.d	Installation	IM	1.62	8	0.1830	1.2664	1.9836	N	n/a	08/2023	Analyst
+15-1211.00	2.B.3.e	Programming	IM	3.25	8	0.1637	2.9292	3.5708	N	n/a	08/2023	Analyst
+15-1211.00	2.B.3.g	Operations Monitoring	IM	3.00	8	0.0000	3.0000	3.0000	N	n/a	08/2023	Analyst
+15-1211.00	2.B.3.h	Operation and Control	IM	2.50	8	0.2673	1.9762	3.0238	N	n/a	08/2023	Analyst
+15-1211.00	2.B.3.j	Equipment Maintenance	IM	1.88	8	0.2266	1.4309	2.3191	N	n/a	08/2023	Analyst
+15-1211.00	2.B.3.k	Troubleshooting	IM	3.12	8	0.1250	2.8800	3.3700	N	n/a	08/2023	Analyst
+15-1211.00	2.B.3.l	Repairing	IM	1.88	8	0.2266	1.4309	2.3191	N	n/a	08/2023	Analyst
+15-1211.00	2.B.3.m	Quality Control Analysis	IM	3.00	8	0.0000	3.0000	3.0000	N	n/a	08/2023	Analyst
+15-1211.00	2.B.4.e	Judgment and Decision Making	IM	3.62	8	0.2631	3.1094	4.1406	N	n/a	08/2023	Analyst
+15-1211.00	2.B.4.g	Systems Analysis	IM	3.75	8	0.1637	3.4292	4.0708	N	n/a	08/2023	Analyst
+15-1211.00	2.B.4.h	Systems Evaluation	IM	3.75	8	0.1637	3.4292	4.0708	N	n/a	08/2023	Analyst
+15-1211.00	2.B.5.a	Time Management	IM	3.12	8	0.1250	2.8800	3.3700	N	n/a	08/2023	Analyst
+15-1211.00	2.B.5.b	Management of Financial Resources	IM	2.12	8	0.1250	1.8800	2.3700	N	n/a	08/2023	Analyst
+15-1211.00	2.B.5.c	Management of Material Resources	IM	2.00	8	0.1890	1.6296	2.3704	N	n/a	08/2023	Analyst
+15-1211.00	2.B.5.d	Management of Personnel Resources	IM	2.88	8	0.1250	2.6300	3.1200	N	n/a	08/2023	Analyst
+15-1212.00	2.A.1.a	Reading Comprehension	IM	4.00	8	0.0000	4.0000	4.0000	N	n/a	08/2018	Analyst
+15-1212.00	2.A.1.b	Active Listening	IM	3.75	8	0.1637	3.4292	4.0708	N	n/a	08/2018	Analyst
+15-1212.00	2.A.1.c	Writing	IM	3.50	8	0.1890	3.1296	3.8704	N	n/a	08/2018	Analyst
+15-1212.00	2.A.1.d	Speaking	IM	3.62	8	0.1830	3.2664	3.9836	N	n/a	08/2018	Analyst
+15-1212.00	2.A.1.e	Mathematics	IM	2.25	8	0.1637	1.9292	2.5708	N	n/a	08/2018	Analyst
+15-1212.00	2.A.1.f	Science	IM	1.88	8	0.2266	1.4309	2.3191	N	n/a	08/2018	Analyst
+15-1212.00	2.A.2.a	Critical Thinking	IM	3.88	8	0.1250	3.6300	4.1200	N	n/a	08/2018	Analyst
+15-1212.00	2.A.2.b	Active Learning	IM	3.25	8	0.1637	2.9292	3.5708	N	n/a	08/2018	Analyst
+15-1212.00	2.A.2.c	Learning Strategies	IM	2.88	8	0.1250	2.6300	3.1200	N	n/a	08/2018	Analyst
+15-1212.00	2.A.2.d	Monitoring	IM	3.38	8	0.1830	3.0164	3.7336	N	n/a	08/2018	Analyst
+15-1212.00	2.B.1.a	Social Perceptiveness	IM	2.75	8	0.1637	2.4292	3.0708	N	n/a	08/2018	Analyst
+15-1212.00	2.B.1.b	Coordination	IM	3.00	8	0.0000	3.0000	3.0000	N	n/a	08/2018	Analyst
+15-1212.00	2.B.1.c	Persuasion	IM	2.62	8	0.1830	2.2664	2.9836	N	n/a	08/2018	Analyst
+15-1212.00	2.B.1.d	Negotiation	IM	2.62	8	0.1830	2.2664	2.9836	N	n/a	08/2018	Analyst
+15-1212.00	2.B.1.e	Instructing	IM	2.88	8	0.1250	2.6300	3.1200	N	n/a	08/2018	Analyst
+15-1212.00	2.B.1.f	Service Orientation	IM	2.88	8	0.1250	2.6300	3.1200	N	n/a	08/2018	Analyst
+15-1212.00	2.B.2.i	Complex Problem Solving	IM	3.75	8	0.1637	3.4292	4.0708	N	n/a	08/2018	Analyst
+15-1212.00	2.B.3.a	Operations Analysis	IM	2.50	8	0.2673	1.9762	3.0238	N	n/a	08/2018	Analyst
+15-1212.00	2.B.3.b	Technology Design	IM	2.12	8	0.1250	1.8800	2.3700	N	n/a	08/2018	Analyst
+15-1212.00	2.B.3.c	Equipment Selection	IM	1.75	8	0.2500	1.2600	2.2400	N	n/a	08/2018	Analyst
+15-1212.00	2.B.3.d	Installation	IM	1.50	8	0.1890	1.1296	1.8704	N	n/a	08/2018	Analyst
+15-1212.00	2.B.3.e	Programming	IM	2.62	8	0.1830	2.2664	2.9836	N	n/a	08/2018	Analyst
+15-1212.00	2.B.3.g	Operations Monitoring	IM	3.00	8	0.0000	3.0000	3.0000	N	n/a	08/2018	Analyst
+15-1212.00	2.B.3.h	Operation and Control	IM	1.75	8	0.1637	1.4292	2.0708	N	n/a	08/2018	Analyst
+15-1212.00	2.B.3.j	Equipment Maintenance	IM	1.62	8	0.1830	1.2664	1.9836	N	n/a	08/2018	Analyst

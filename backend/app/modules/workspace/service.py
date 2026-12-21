@@ -3,7 +3,7 @@ import io
 import json
 import tempfile
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +19,11 @@ from app.core.storage import StorageBackend, StorageError, create_private_storag
 from app.models.data_workspace import DataExport, TalentRecord
 from app.models.identity import RoleName
 from app.modules.audit.service import record_audit_event
-from app.modules.background_jobs.service import enqueue_job
+from app.modules.background_jobs.service import (
+    enqueue_job,
+    finish_inline_job,
+    prepare_inline_lease,
+)
 from app.modules.ingestion.etl import build_skill_alias_lookup, normalize_and_validate_record
 from app.modules.search.indexer import sync_candidate_search_document
 from app.modules.talent_graph.service import (
@@ -859,22 +863,24 @@ def queue_export(
     db.add(exp)
     db.flush()
 
+    effective_inline = payload.run_immediately or get_settings().worker_inline_fallback_enabled
     job = enqueue_job(
         db,
         job_type="data.export_execute",
         idempotency_key=f"data_export:{exp.id}",
         payload={"export_id": str(exp.id)},
-        max_attempts=1 if payload.run_immediately else 3,
+        max_attempts=1 if effective_inline else 3,
     )
-    owned_inline_lease = False
-    if payload.run_immediately and job.status == "PENDING":
-        now_inline = datetime.now(UTC)
-        job.status = "RUNNING"
-        job.attempts += 1
-        job.locked_by = "inline-exec"
-        job.started_at = job.started_at or now_inline
-        job.lease_expires_at = now_inline + timedelta(seconds=get_settings().worker_lease_seconds)
-        owned_inline_lease = True
+    owned_inline_lease = (
+        prepare_inline_lease(
+            db,
+            job,
+            conflict_code="EXPORT_ALREADY_RUNNING",
+            conflict_message="A background worker is already generating this export.",
+        )
+        if effective_inline
+        else False
+    )
 
     exp.background_job_id = job.id
     record_audit_event(
@@ -888,22 +894,13 @@ def queue_export(
     )
     db.commit()
 
-    if payload.run_immediately:
-        from app.modules.background_jobs.service import mark_job_failed, mark_job_succeeded
-
+    if effective_inline:
         try:
             res = execute_export_job(db, export_id=exp.id, storage=storage)
         except Exception as exc:
-            if owned_inline_lease:
-                mark_job_failed(
-                    db,
-                    job_id=job.id,
-                    worker_id="inline-exec",
-                    error_message=f"{type(exc).__name__}: {exc}",
-                )
+            finish_inline_job(db, job_id=job.id, owns_lease=owned_inline_lease, exc=exc)
             raise
-        if owned_inline_lease:
-            mark_job_succeeded(db, job_id=job.id, worker_id="inline-exec")
+        finish_inline_job(db, job_id=job.id, owns_lease=owned_inline_lease)
         return res
 
     db.refresh(exp)

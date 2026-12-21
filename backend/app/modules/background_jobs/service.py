@@ -7,10 +7,15 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models.background_jobs import BackgroundJob
 from app.modules.audit.service import record_audit_event
-from app.schemas.background_jobs import BackgroundJobListResponse, BackgroundJobOut
+from app.schemas.background_jobs import (
+    BackgroundJobDrainOut,
+    BackgroundJobListResponse,
+    BackgroundJobOut,
+)
 
 
 def _as_utc(dt: datetime | None) -> datetime | None:
@@ -233,12 +238,56 @@ def retry_dead_letter_job(
     return _to_out(job)
 
 
+def prepare_inline_lease(
+    db: Session,
+    job: BackgroundJob,
+    *,
+    conflict_code: str = "JOB_ALREADY_RUNNING",
+    conflict_message: str = "A background worker is already executing this job.",
+) -> bool:
+    """Acquire an atomic inline lease before commit so a daemon worker cannot double-execute."""
+    if job.status == "RUNNING":
+        if job.locked_by == "inline-exec":
+            return True
+        raise AppError(status.HTTP_409_CONFLICT, conflict_code, conflict_message)
+    if job.status != "PENDING":
+        return False
+    now_inline = datetime.now(UTC)
+    job.status = "RUNNING"
+    job.attempts += 1
+    job.locked_by = "inline-exec"
+    job.started_at = job.started_at or now_inline
+    job.lease_expires_at = now_inline + timedelta(seconds=get_settings().worker_lease_seconds)
+    return True
+
+
+def finish_inline_job(
+    db: Session,
+    *,
+    job_id: uuid.UUID,
+    owns_lease: bool,
+    exc: Exception | None = None,
+) -> None:
+    if not owns_lease:
+        return
+    if exc is None:
+        mark_job_succeeded(db, job_id=job_id, worker_id="inline-exec")
+    else:
+        mark_job_failed(
+            db,
+            job_id=job_id,
+            worker_id="inline-exec",
+            error_message=f"{type(exc).__name__}: {exc}",
+        )
+
+
 def list_background_jobs(
     db: Session,
     *,
     status_filter: str | None = None,
     limit: int = 50,
 ) -> BackgroundJobListResponse:
+    settings = get_settings()
     stmt = select(BackgroundJob).order_by(BackgroundJob.created_at.desc()).limit(limit)
     if status_filter:
         stmt = stmt.where(BackgroundJob.status == status_filter)
@@ -248,4 +297,52 @@ def list_background_jobs(
         select(BackgroundJob.status, func.count(BackgroundJob.id)).group_by(BackgroundJob.status)
     ).all()
     counts = {row[0]: int(row[1]) for row in count_rows}
-    return BackgroundJobListResponse(items=[_to_out(j) for j in jobs], counts=counts)
+
+    cutoff = datetime.now(UTC) - timedelta(seconds=settings.worker_stale_pending_seconds)
+    stale_pending = int(
+        db.scalar(
+            select(func.count(BackgroundJob.id)).where(
+                BackgroundJob.status == "PENDING",
+                BackgroundJob.created_at <= cutoff,
+            )
+        )
+        or 0
+    )
+    return BackgroundJobListResponse(
+        items=[_to_out(j) for j in jobs],
+        counts=counts,
+        stale_pending_count=stale_pending,
+        worker_inline_fallback_enabled=settings.worker_inline_fallback_enabled,
+    )
+
+
+def drain_pending_jobs(
+    db: Session,
+    *,
+    actor_id: uuid.UUID,
+    actor_role: str,
+    limit: int = 20,
+) -> BackgroundJobDrainOut:
+    from app.modules.background_jobs.worker import process_one_job
+
+    processed = 0
+    for _ in range(limit):
+        if not process_one_job(db, worker_id="admin-drain"):
+            break
+        processed += 1
+
+    remaining = int(
+        db.scalar(select(func.count(BackgroundJob.id)).where(BackgroundJob.status == "PENDING"))
+        or 0
+    )
+    record_audit_event(
+        db,
+        actor_id=actor_id,
+        actor_role=actor_role,
+        action="BACKGROUND_JOBS_DRAINED",
+        entity_type="background_job",
+        entity_id=None,
+        metadata={"processed": processed, "remaining_pending": remaining, "limit": limit},
+    )
+    db.commit()
+    return BackgroundJobDrainOut(processed=processed, remaining_pending=remaining)

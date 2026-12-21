@@ -62,6 +62,38 @@ jobs:
           assert summary['inserted'] == 0, summary
           assert summary['skipped_existing'] == 18, summary
           "
+          python -c "
+          from sqlalchemy import select
+          from app.core.database import SessionLocal
+          from app.core.security import hash_password
+          from app.models.identity import Role, RoleName, User, UserRole
+          with SessionLocal() as db:
+              role = db.scalar(select(Role).where(Role.name == RoleName.RECRUITER.value))
+              user = User(email='ci-importer@example.com', password_hash=hash_password('CiImporterPass123!'))
+              db.add(user)
+              db.flush()
+              db.add(UserRole(user_id=user.id, role_id=role.id))
+              db.commit()
+          "
+          python -m scripts.import_onet --onet-dir data/experiments --soc-prefix 15- --import-occupations --owner-email ci-importer@example.com --publish-jobs
+          python -m scripts.import_esco --input data/experiments/esco_v1_2_skills_sample.json
+          python -m scripts.import_public_jobs --input data/experiments/nyc_open_jobs_sample.json --owner-email ci-importer@example.com --publish
+          alembic downgrade base
+          alembic upgrade head
+      - name: Verify PostgreSQL 16 backup and restore integrity
+        working-directory: backend
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-16 || sudo apt-get install -y -qq postgresql-client
+          python -m scripts.import_onet --input data/onet_v29_sample.tsv
+          python -m scripts.db_backup backup --output-dir /tmp/rb_backups --retain-count 3
+          LATEST_DUMP=$(ls -1t /tmp/rb_backups/rolebridge_*.dump | head -n 1)
+          PGPASSWORD=test_password psql -h localhost -U rolebridge -d postgres -c "DROP DATABASE IF EXISTS rolebridge_restore_verify;"
+          PGPASSWORD=test_password psql -h localhost -U rolebridge -d postgres -c "CREATE DATABASE rolebridge_restore_verify;"
+          PGPASSWORD=test_password psql -h localhost -U rolebridge -d rolebridge_restore_verify -c "CREATE EXTENSION IF NOT EXISTS vector;"
+          python -m scripts.db_backup restore-verify --backup-file "$LATEST_DUMP" --target-url postgresql+psycopg://rolebridge:test_password@localhost:5432/rolebridge_restore_verify
+          PGPASSWORD=test_password psql -h localhost -U rolebridge -d postgres -c "DROP DATABASE IF EXISTS rolebridge_restore_verify;"
+          rm -rf /tmp/rb_backups
           alembic downgrade base
           alembic upgrade head
       - name: Run pytest (including PostgreSQL 16 triggers & pgvector)

@@ -1,0 +1,61 @@
+O*NET-SOC Code	Example	Commodity Code	Commodity Title	Hot Technology	In Demand
+15-1211.00	Adobe Acrobat	43232202	Document management software	Y	N
+15-1211.00	Adobe Illustrator	43232102	Graphics or photo imaging software	Y	N
+15-1211.00	Adobe Photoshop	43232102	Graphics or photo imaging software	Y	N
+15-1211.00	AJAX	43232408	Web platform development software	Y	N
+15-1211.00	Amazon DynamoDB	43232304	Data base management system software	Y	N
+15-1211.00	Amazon Elastic Compute Cloud EC2	43232306	Data base user interface and query software	Y	N
+15-1211.00	Amazon Redshift	43232306	Data base user interface and query software	Y	N
+15-1211.00	Amazon Simple Storage Service S3	43232907	Storage networking software	Y	N
+15-1211.00	Amazon Web Services AWS CloudFormation	43232806	Cloud-based management software	Y	N
+15-1211.00	Amazon Web Services AWS software	43232306	Data base user interface and query software	Y	N
+15-1211.00	Ansible software	43231511	Expert system software	Y	N
+15-1211.00	Apache Cassandra	43232304	Data base management system software	Y	N
+15-1211.00	Apache Hadoop	43232304	Data base management system software	Y	N
+15-1211.00	Apache Hive	43232304	Data base management system software	Y	N
+15-1211.00	Apache Kafka	43232402	Development environment software	Y	N
+15-1211.00	Apache Maven	43232402	Development environment software	Y	N
+15-1211.00	Apache Spark	43232314	Business intelligence and data analysis software	Y	N
+15-1211.00	Apache Subversion SVN	43232203	File versioning software	Y	N
+15-1211.00	Apache Tomcat	43232408	Web platform development software	Y	N
+15-1211.00	Apple macOS	43233004	Operating system software	Y	N
+15-1211.00	Atlassian Bamboo	43232403	Enterprise application integration software	Y	N
+15-1211.00	Atlassian Confluence	43231507	Project management software	Y	N
+15-1211.00	Atlassian JIRA	43232201	Content workflow software	Y	Y
+15-1211.00	Bash	43233004	Operating system software	Y	N
+15-1211.00	C	43232402	Development environment software	Y	N
+15-1211.00	C#	43232405	Object or component oriented development software	Y	N
+15-1211.00	C++	43232405	Object or component oriented development software	Y	N
+15-1211.00	Cascading style sheets CSS	43232408	Web platform development software	Y	N
+15-1211.00	Chef	43232401	Configuration management software	Y	N
+15-1211.00	Cisco Webex	43233502	Video conferencing software	Y	N
+15-1211.00	Django	43232408	Web platform development software	Y	N
+15-1211.00	Docker	43232701	Application server software	Y	N
+15-1211.00	Drupal	43232408	Web platform development software	Y	N
+15-1211.00	Eclipse IDE	43232402	Development environment software	Y	N
+15-1211.00	Elasticsearch	43232304	Data base management system software	Y	N
+15-1211.00	Epic Systems	43232610	Medical software	Y	N
+15-1211.00	ESRI ArcGIS software	43232510	Geographic information system	Y	N
+15-1211.00	Extensible markup language XML	43232403	Enterprise application integration software	Y	N
+15-1211.00	Git	43232203	File versioning software	Y	N
+15-1211.00	GitHub	43232701	Application server software	Y	N
+15-1211.00	Go	43232402	Development environment software	Y	N
+15-1211.00	Google Analytics	43232307	Data mining software	Y	N
+15-1211.00	Google Angular	43232408	Web platform development software	Y	N
+15-1211.00	Google Docs	43232104	Word processing software	Y	N
+15-1211.00	Hibernate ORM	43232311	Object oriented data base management software	Y	N
+15-1211.00	Hypertext markup language HTML	43232408	Web platform development software	Y	N
+15-1211.00	IBM DB2	43232306	Data base user interface and query software	Y	N
+15-1211.00	IBM SPSS Statistics	43232605	Analytical or scientific software	Y	N
+15-1211.00	JavaScript	43232408	Web platform development software	Y	Y
+15-1211.00	JavaScript Object Notation JSON	43232408	Web platform development software	Y	N
+15-1211.00	jQuery	43232405	Object or component oriented development software	Y	N
+15-1211.00	JUnit	43232406	Program testing software	Y	N
+15-1211.00	Linux	43233004	Operating system software	Y	N
+15-1211.00	Marketo Marketing Automation	43231514	Sales and marketing software	Y	N
+15-1211.00	MEDITECH software	43232610	Medical software	Y	N
+15-1211.00	Microsoft .NET Framework	43232402	Development environment software	Y	N
+15-1211.00	Microsoft Access	43232306	Data base user interface and query software	Y	N
+15-1211.00	Microsoft Active Server Pages ASP	43232408	Web platform development software	Y	N
+15-1211.00	Microsoft ASP.NET	43232408	Web platform development software	Y	N
+15-1211.00	Microsoft Azure software	43232402	Development environment software	Y	N

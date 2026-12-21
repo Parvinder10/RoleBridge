@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.dependencies import AuthContext, require_roles
 from app.core.rate_limit import enforce_rate_limit
@@ -108,7 +109,7 @@ def run_workflow_sync(
     _rl: None = Depends(enforce_rate_limit("ai_ops")),
     db: Session = Depends(get_db),
 ) -> TalentWorkflowOut:
-    if async_mode:
+    if async_mode and not get_settings().worker_inline_fallback_enabled:
         enqueue_workflow_run(
             db,
             workflow_id=workflow_id,

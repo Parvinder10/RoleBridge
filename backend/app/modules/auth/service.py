@@ -5,6 +5,7 @@ from typing import Literal
 
 from fastapi import status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -242,24 +243,30 @@ def demo_login(
 
     user = db.scalar(select(User).where(User.email == target_email))
     if user is None:
-        user = User(
-            email=target_email,
-            password_hash=hash_password(secrets.token_urlsafe(32)),
-        )
-        db.add(user)
-        db.flush()
-        for role_name in desired_roles:
-            role_row = db.scalar(select(Role).where(Role.name == role_name))
-            if role_row is None:
-                raise AppError(
-                    status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    "ROLE_SEED_MISSING",
-                    f"Required role '{role_name}' is not seeded.",
+        try:
+            with db.begin_nested():
+                user = User(
+                    email=target_email,
+                    password_hash=hash_password(secrets.token_urlsafe(32)),
                 )
-            db.add(UserRole(user_id=user.id, role_id=role_row.id))
-        if create_candidate:
-            db.add(Candidate(user_id=user.id, full_name=default_name, email=target_email))
-        db.flush()
+                db.add(user)
+                db.flush()
+                for role_name in desired_roles:
+                    role_row = db.scalar(select(Role).where(Role.name == role_name))
+                    if role_row is None:
+                        raise AppError(
+                            status.HTTP_500_INTERNAL_SERVER_ERROR,
+                            "ROLE_SEED_MISSING",
+                            f"Required role '{role_name}' is not seeded.",
+                        )
+                    db.add(UserRole(user_id=user.id, role_id=role_row.id))
+                if create_candidate:
+                    db.add(Candidate(user_id=user.id, full_name=default_name, email=target_email))
+                db.flush()
+        except IntegrityError:
+            user = db.scalar(select(User).where(User.email == target_email))
+            if user is None:
+                raise
 
     if not user.is_active:
         raise AppError(

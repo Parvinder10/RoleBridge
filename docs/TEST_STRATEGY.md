@@ -38,21 +38,22 @@ On every PR to `main`:
 
 ---
 
-## 4. Local Host Verification Record (Windows)
+## 4. Verification Environment Separation (Local, CI, Staging, Production)
 
-- **Environment:** Windows, Python 3.14.10, Node v20.20.2, `C:` 6.61 GB free, `D:` 157.72 GB free. Docker and PostgreSQL 16 are **not** installed on this host.
-- **Executed & Passed:**
-  - `ruff check app tests scripts evals` → Exit 0 (`All checks passed!`)
-  - `pytest -v` → Exit 0 (**39 passed, 4 skipped** in `test_assessments.py`, `test_auth_rbac.py`, `test_extraction.py`, `test_health.py`, `test_jobs_versioning.py`, `test_migrations_pg.py`, `test_onet_import.py`, `test_profiles.py`, `test_reliability_security.py`, `test_resumes.py`, `test_search.py`, using SQLite + FastAPI `TestClient`)
-  - `python -m evals.run_search_eval` → Exit 0 (`protected_attribute_invariance_passed: true`)
-  - `python -m evals.run_assessment_eval` → Exit 0 (`decision_accuracy: 1.0`, `false_exclusion_rate: 0.0`)
-  - `npm run typecheck` (`tsc --noEmit`), `npm run lint` (`eslint .`), & `npm run build` (`next build`) → Exit 0 (`12/12` routes generated including `/search`, `/assessments`, `/assessments/[id]`)
-- **Environment-Blocked / Not Executed Locally:**
-  - `test_postgresql_pgvector_and_immutability_triggers`, `test_postgresql_concurrency_resume_activation_and_job_versioning`, `test_postgresql_search_fts_pgvector_and_explain`, and `test_postgresql_concurrent_assessment_evaluation` (skipped because `TEST_DATABASE_URL` PostgreSQL 16 is unavailable locally)
-  - `docker compose up --build` (Docker not installed on host)
-## 5. GitHub Actions CI Verification Record
+| Tier | Scope Verified | Limitations |
+|---|---|---|
+| **Local Host (Windows)** | Backend `ruff`, `pip-audit -r requirements.txt`, unit + SQLite integration `pytest`, synthetic evals (`run_search_eval`, `run_assessment_eval`), frontend `npm audit --omit=dev`, `typecheck`, `lint`, `next build`, and `playwright test --list`. | No local Docker daemon or PostgreSQL 16 engine; PostgreSQL trigger/concurrency/`pgvector` tests skip when `TEST_DATABASE_URL` is unset. |
+| **GitHub Actions CI (`ubuntu-latest`)** | Repeatable `pip-audit` & `npm audit --omit=dev`, PostgreSQL 16 + `pgvector` migrations (clean upgrade/downgrade/re-upgrade through `0015_ai_eval_mlops`), O\*NET idempotency, unskipped `pytest` (`test_migrations_pg.py`), full Docker Compose stack (`postgres`, `migrate`, `api`, `worker`, `frontend`), `worker --once`, and full Playwright browser E2E (`13` specs). | Uses synthetic seeded fixtures only. |
+| **Isolated Staging** | Full authenticated workflows executed against ephemeral isolated DB/storage/URLs without touching production user data. | No dedicated persistent cloud staging environment is provisioned on Free-tier hosting; see the [Reproducible Staging Plan](DEPLOYMENT_RUNBOOK.md#8-reproducible-isolated-staging-verification-plan). |
+| **Live Production (Free Tier)** | Non-mutating HTTPS checks against Vercel (`rolebridge-orcin.vercel.app`) and Render (`rolebridge-api.onrender.com`): readiness/liveness, CSP/HSTS/security headers, disabled `/docs`/`/openapi.json` (`404`), unauthenticated `401` enforcement, CORS origin checks, and synthetic demo-login RBAC/tenant/logout revocation checks. | No persistent `rolebridge-worker` container on Render Free; interactive flows use synchronous fallbacks. Real-applicant data is never used for testing. |
 
-- **Latest Workflow Run:** [50529754237](https://github.com/Parvinder10/RoleBridge/actions/runs/50529754237) (commit `168e63f`, branch `main`) — **Status: `completed / success`**
-  - **`backend` job (`success`):** `pgvector/pgvector:pg16`, `ruff check`, `alembic upgrade head` -> `downgrade base` -> `upgrade head`, `scripts.import_onet` idempotency check (`inserted=0, skipped_existing=18`), and `pytest -v` (17 tests including `test_postgresql_pgvector_and_immutability_triggers` and `test_resumes.py`).
-  - **`frontend` job (`success`):** `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build` (9/9 routes including `/resumes`).
-  - **`e2e` job (`success`):** `docker compose up -d --build`, `/api/v1/health/ready` + `http://localhost:3000` health, O\*NET + recruiter seed, Playwright E2E (4 tests covering unauthenticated redirect, recruiter job lifecycle, candidate permission denial, and candidate resume upload/activate/delete), and `docker compose down -v`.
+---
+
+## 5. Latest Recorded Verification Runs
+
+- **GitHub Actions CI (`220c895`, Run [`50777186267`](https://github.com/Parvinder10/RoleBridge/actions/runs/50777186267)):** `completed / success` (`5m 31s`):
+  - `backend` (`2m 11s`): `pgvector/pgvector:pg16`, `ruff`, Alembic upgrade/downgrade/re-upgrade, O\*NET idempotency (`inserted=0, skipped_existing=18`), and `pytest -v` (**89 passed, 0 skipped**).
+  - `frontend` (`30s`): `npm ci`, `typecheck`, `lint`, and Next.js `16.5.3` production build (`19/19` routes).
+  - `e2e` (`2m 50s`): Docker Compose startup, `worker --once` check, and Playwright browser E2E (**13 passed** covering auth, jobs/versioning, resumes/profiles, hybrid search/evidence, assessments/reviews, credentials, 100k workspace/CSV import/async worker export/Talent Graph, workflows/MCP, data contracts/lineage/integrations, AI eval/MLOps, cross-tenant `403`, and RBAC boundaries).
+- **Local Verification (Latest Security & Audit Updates After `220c895`):**
+  - `pip-audit -r requirements.txt` (`0` vulnerabilities after pinning `fastapi==0.168.3`, `pydantic-settings==2.14.2`, `python-multipart==0.0.31`, `pypdf==6.21.4`, `pytest==9.0.3`), `npm audit --omit=dev` & `npm audit` (`0` vulnerabilities), `ruff`, `pytest`, evals, `typecheck`, `lint`, and `next build` run locally; CI re-verification pending push to `origin/main`.

@@ -37,6 +37,11 @@ jobs:
       - name: Install backend dependencies
         working-directory: backend
         run: pip install -r requirements.txt
+      - name: Security audit Python dependencies
+        working-directory: backend
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt
       - name: Lint with ruff
         working-directory: backend
         run: ruff check app tests scripts
@@ -73,6 +78,9 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
+      - name: Audit runtime npm dependencies
+        working-directory: frontend
+        run: npm audit --omit=dev
       - name: Typecheck and lint
         working-directory: frontend
         run: npm run typecheck && npm run lint

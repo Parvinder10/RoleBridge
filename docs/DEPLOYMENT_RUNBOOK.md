@@ -170,3 +170,30 @@ Note that `rolebridge-private` objects stored in Supabase Storage are separate f
 - **Single-Process Rate Limiting Assessment:** `SlidingWindowRateLimiter` and `LoginBackoffTracker` (`core/rate_limit.py`) store sliding-window buckets and lockout counters in bounded in-memory dictionaries (`10,000` max tracked keys). Neither Redis nor Kafka is deployed in the RoleBridge stack. This design is safe for single-process deployments (`WEB_CONCURRENCY=1`, including Render Free tier); scaling to multiple API instances requires adding rate limiting at the reverse proxy/CDN (Cloudflare/Vercel/Render edge) or introducing a shared store.
 - **Render Free-Tier Constraints & Auto-Deploy:** Inactive Free services sleep after ~15 minutes and incur a ~50+ second cold start on the next HTTP request; Free tier also lacks `Pre-Deploy Command` execution and dedicated `worker` instances. Inspection of GitHub repository settings (`github.com/Parvinder10/RoleBridge/settings/hooks` and `github.com/settings/installations`) further confirmed **0** webhooks and no installed Render GitHub App on `@Parvinder10`, which explains why pushes to `main` do not trigger Render `Auto-Deploy: On Commit` automatically until the repository owner installs/authorizes the Render GitHub App (manual dashboard deploy works without resetting env vars).
 - **Unconfigured Optional External Providers:** No commercial LLM API (`LLM_PROVIDER=deterministic_local`), paid OCR service, GPU `faster-whisper` host, ClamAV scanner, or external issuer credential verification registry API is configured in the live environment.
+- **Demo Login Isolation Boundary:** Instant UI demo login (`/api/v1/auth/demo-login`, currently enabled on the live synthetic sandbox via `DEMO_LOGIN_ENABLED=true` and `ALLOW_DEMO_LOGIN_IN_PRODUCTION=true`) enforces `auth` IP rate limits, `HttpOnly`/`Secure` cookies, CSRF validation, logout revocation, and hard exclusion of `ADMIN`. Because demo users share `ORGANIZATION_TENANT_KEY` and relational tables (`candidates`, `resumes`, `jobs`) within the configured PostgreSQL database, keep both demo flags **`false`** on any deployment holding real applicant or employer data.
+
+---
+
+## 8. Reproducible Isolated Staging Verification Plan
+
+When dedicated cloud staging infrastructure is not provisioned, run full authenticated staging verification in an isolated ephemeral Docker Compose (or dedicated staging Supabase project) using synthetic seed data only:
+
+1. **Provision Isolated Environment:**
+   ```bash
+   cp .env.example .env
+   # Set fresh APP_SECRET_KEY (>=32 chars), TEST DB credentials, and optional STORAGE_BACKEND=supabase targeting a staging-only bucket
+   docker compose up -d --build
+   docker compose exec -T api python -m scripts.import_onet --input data/onet_v29_sample.tsv
+   ```
+2. **Seed Synthetic Staff & Verify Readiness:**
+   - Create synthetic `RECRUITER`/`REVIEWER` account in the isolated database (never using production credentials or PII).
+   - Confirm `GET /api/v1/health/ready` returns `200`, `rolebridge-worker` is running (`docker compose ps`), and `docker compose exec -T worker python -m app.modules.background_jobs.worker --once` drains cleanly.
+3. **Execute Complete Authenticated E2E & Eval Gate:**
+   ```bash
+   cd frontend
+   npx playwright test
+   cd ../backend
+   python -m evals.run_search_eval
+   python -m evals.run_assessment_eval
+   ```
+4. **Teardown:** Destroy ephemeral staging state cleanly (`docker compose down -v`).

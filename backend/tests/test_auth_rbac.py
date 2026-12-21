@@ -6,7 +6,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.security import hash_password, hash_session_token, verify_password
 from app.models.audit import AuditEvent
 from app.models.identity import Candidate, RoleName, User, UserSession
@@ -467,3 +467,34 @@ def test_demo_login_production_guard_and_cross_tenant_rejection(
         client.get("/api/v1/workspace/records", headers={"X-Tenant-Key": "default"}).status_code
         == 200
     )
+
+
+def test_demo_login_rate_limit_session_revocation_and_no_secret_leak(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.rate_limit import rate_limiter
+
+    monkeypatch.setenv("DEMO_LOGIN_ENABLED", "true")
+    monkeypatch.setenv("RATE_LIMIT_AUTH_MAX", "2")
+    get_settings.cache_clear()
+    rate_limiter.clear()
+    try:
+        d1 = client.post("/api/v1/auth/demo-login", json={"role": "recruiter"})
+        assert d1.status_code == 200
+        assert "password_hash" not in d1.text
+        d1_csrf = d1.json()["csrf_token"]
+        assert client.get("/api/v1/background-jobs").status_code == 403
+        lo_res = client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": d1_csrf})
+        assert lo_res.status_code == 204
+        assert client.get("/api/v1/auth/me").status_code == 401
+
+        d2 = client.post("/api/v1/auth/demo-login", json={"role": "candidate"})
+        assert d2.status_code == 200
+        d3 = client.post("/api/v1/auth/demo-login", json={"role": "candidate"})
+        assert d3.status_code == 429
+        assert "Retry-After" in d3.headers
+    finally:
+        monkeypatch.delenv("DEMO_LOGIN_ENABLED", raising=False)
+        monkeypatch.delenv("RATE_LIMIT_AUTH_MAX", raising=False)
+        get_settings.cache_clear()
+        rate_limiter.clear()
